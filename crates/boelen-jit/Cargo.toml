@@ -5,5 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+boelen-frontend.workspace = true
 boelen-ir.workspace = true
 boelen-rt.workspace = true
+boelen-types.workspace = true
+thiserror.workspace = true

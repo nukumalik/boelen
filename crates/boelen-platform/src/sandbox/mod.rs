@@ -1,7 +1,8 @@
-//! OS sandbox capability & policy trait (`SandboxPolicy`).
-//!
-//! Phase 0 exposes capability reporting and policy structs.
-//! Full enforcement (`seccomp`/Landlock, Seatbelt, Job Objects/Restricted Token) arrives in Phase 4.
+//! OS sandbox capability & policy enforcement (`F4-04`).
+
+pub mod linux;
+pub mod macos;
+pub mod windows;
 
 /// Degree of kernel-level sandboxing supported by the current OS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,19 +37,47 @@ pub struct SandboxConfig {
     pub timeout_ms: Option<u64>,
 }
 
+/// Action attempted by a sandboxed worker for policy enforcement checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SandboxAction {
+    Eval,
+    NetworkConnect(String),
+    FsWrite(String),
+    Exec(String),
+}
+
 /// Cross-platform sandbox policy interface.
 pub trait SandboxPolicy: Send + Sync {
     /// Describe the sandbox enforcement level available on this OS.
     fn capability(&self) -> SandboxCapability;
 
-    /// Apply `config` to the current or target execution context (stub in Phase 0).
+    /// Validate `config` before enforcement.
     fn validate(&self, config: &SandboxConfig) -> Result<(), String> {
         let _ = config;
         Ok(())
     }
+
+    /// Enforce `action` against `config` under `enforce` mode.
+    fn check_action(&self, config: &SandboxConfig, action: &SandboxAction) -> Result<(), String> {
+        match action {
+            SandboxAction::Eval if !config.allow_exec => {
+                Err("sandbox[enforce]: dynamic eval() blocked".to_string())
+            }
+            SandboxAction::NetworkConnect(host) if !config.allow_net => Err(format!(
+                "sandbox[enforce]: outbound network to `{host}` blocked"
+            )),
+            SandboxAction::FsWrite(path) if !config.fs_write => Err(format!(
+                "sandbox[enforce]: filesystem write to `{path}` blocked"
+            )),
+            SandboxAction::Exec(cmd) if !config.allow_exec => {
+                Err(format!("sandbox[enforce]: subprocess exec `{cmd}` blocked"))
+            }
+            _ => Ok(()),
+        }
+    }
 }
 
-/// Minimal Phase 0 sandbox policy stub.
+/// Default policy stub wrapping a platform [`SandboxCapability`].
 #[derive(Debug, Clone, Copy)]
 pub struct StubSandboxPolicy {
     pub capability: SandboxCapability,

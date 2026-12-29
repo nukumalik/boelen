@@ -1,4 +1,4 @@
-//! Boelen core runtime (`libboelen_rt.a` / `boelen_rt.lib`) — Phase 1, 2 & 3 core ABI.
+//! Boelen core runtime (`libboelen_rt.a` / `boelen_rt.lib`) — Phases 1–4 core ABI.
 
 pub mod arena;
 pub mod async_rt;
@@ -6,6 +6,7 @@ pub mod bigint;
 pub mod ffi;
 pub mod mailbox;
 pub mod profiler;
+pub mod replay;
 pub mod traceback;
 pub mod types;
 pub mod value;
@@ -19,6 +20,7 @@ pub use mailbox::{
     pack_trace_span, unpack_trace_span,
 };
 pub use profiler::{ObservedCall, TypeProfiler};
+pub use replay::CrashSnapshot;
 pub use traceback::{PyFrame, UnifiedTraceback};
 pub use types::{
     BoelenBytes, BoelenMap, BoelenOptF64, BoelenOptI64, BoelenResultI64, BoelenStr, BoelenVecI64,

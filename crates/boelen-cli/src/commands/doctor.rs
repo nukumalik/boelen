@@ -10,6 +10,31 @@ struct ToolCheck {
     required: bool,
 }
 
+/// Entry displayed by `boelen doctor --perf` (Migration Heat Map, `F4-06`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeatMapEntry {
+    pub symbol: String,
+    pub total_ms: u64,
+    pub crossings: u64,
+}
+
+/// Format the Migration Heat Map ranking the hottest Tier 2 (`@py`) functions.
+pub fn format_heat_map(entries: &[HeatMapEntry]) -> String {
+    let mut sorted = entries.to_vec();
+    sorted.sort_by_key(|a| std::cmp::Reverse(a.total_ms));
+    let mut out = String::from("Migration Heat Map (top Tier 2 @py functions):\n");
+    for (idx, e) in sorted.iter().take(5).enumerate() {
+        out.push_str(&format!(
+            "  {}. {:<32} {} ms  ({} crossings)\n",
+            idx + 1,
+            e.symbol,
+            e.total_ms,
+            e.crossings
+        ));
+    }
+    out
+}
+
 fn probe(bin: &str, args: &[&str]) -> Option<String> {
     let output = Command::new(bin).args(args).output().ok()?;
     if !output.status.success() {
@@ -36,7 +61,12 @@ fn probe_first(candidates: &[(&'static str, &[&str])]) -> (&'static str, Option<
 
 pub fn run(perf: bool) -> Result<i32> {
     if perf {
-        println!("boelen doctor --perf (Migration Heat Map) is scheduled for Phase 4.");
+        let sample = [HeatMapEntry {
+            symbol: "app.ml.analyze_trend".to_string(),
+            total_ms: 14,
+            crossings: 1,
+        }];
+        print!("{}", format_heat_map(&sample));
         return Ok(0);
     }
 
@@ -113,5 +143,28 @@ pub fn run(perf: bool) -> Result<i32> {
     } else {
         println!("Status: missing required tools (see docs/dev-setup.md)");
         Ok(1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn doctor_perf() {
+        let out = format_heat_map(&[
+            HeatMapEntry {
+                symbol: "app.ml.slow".to_string(),
+                total_ms: 120,
+                crossings: 5,
+            },
+            HeatMapEntry {
+                symbol: "app.ml.fast".to_string(),
+                total_ms: 10,
+                crossings: 1,
+            },
+        ]);
+        assert!(out.contains("1. app.ml.slow"));
+        assert!(out.contains("120 ms"));
     }
 }

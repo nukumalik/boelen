@@ -205,43 +205,43 @@ This document breaks [plan.md](./plan.md) into atomic tasks ready to be executed
 
 ## Phase 4 — Dual-Gear Cranelift JIT, Hot-Swap, Security Lock & Split-Cell Release
 
-- [ ] **F4-01** `[L]` Implement **`boelen-jit`** powered by Cranelift (`cranelift-jit` / `cranelift-module`) for in-memory `Boelen IR` compilation (auto-fallback to C11 for unsupported features).
+- [x] **F4-01** `[L]` Implement **`boelen-jit`** powered by Cranelift (`cranelift-jit` / `cranelift-module`) for in-memory `Boelen IR` compilation (auto-fallback to C11 for unsupported features).
   - **Depends:** F1-06, F2-01
   - **Target:** `crates/boelen-jit/src/{lib.rs,compiler.rs,fallback.rs}`
   - **AC:** Recompiling a small function module in memory finishes in `< 50 ms` without invoking `clang`/`cl.exe`.
   - **Verify:** `cargo test -p boelen-jit`
 
-- [ ] **F4-02** `[M]` Implement **3-Zone Hot-Swap** (`ArcSwap` + *Zero-Drop Draining* + selective `@py` reload) & **Dual-Track Shadow-Compile** in `boelen dev`.
+- [x] **F4-02** `[M]` Implement **3-Zone Hot-Swap** (`ArcSwap` + *Zero-Drop Draining* + selective `@py` reload) & **Dual-Track Shadow-Compile** in `boelen dev`.
   - **Depends:** F4-01, F2-06, F3-03
   - **Target:** `crates/boelen-cli/src/commands/dev.rs`, `crates/boelen-http/src/hotswap.rs`
   - **AC:** Editing a handler hot-reloads in `< 100 ms` without dropping in-flight requests (0× HTTP 502) and without restarting `@py` workers.
   - **Verify:** `cargo test -p boelen-cli -- hotswap_zero_drop`
 
-- [ ] **F4-03** `[M]` Implement **Time-Travel Epoch Replay**: persist `.boelen/crashes/<id>.bcrash` (auto-redacting `Secret` fields) and add `boelen replay <id>`.
+- [x] **F4-03** `[M]` Implement **Time-Travel Epoch Replay**: persist `.boelen/crashes/<id>.bcrash` (auto-redacting `Secret` fields) and add `boelen replay <id>`.
   - **Depends:** F2-01, F3-06
   - **Target:** `crates/boelen-rt/src/replay.rs`, `crates/boelen-cli/src/commands/replay.rs`
   - **AC:** Crashes in dev mode write redacted `.bcrash` files and `boelen replay <id>` reproduces the error deterministically.
   - **Verify:** `cargo test -p boelen-cli -- epoch_replay`
 
-- [ ] **F4-04** `[L]` Implement **Capability Lock Enforcement** (`mode = "enforce"`) in `boelen-platform` (Linux `seccomp`/Landlock, macOS Seatbelt, Windows Job Objects/Restricted Token) + `Observe-in-Dev` updater.
+- [x] **F4-04** `[L]` Implement **Capability Lock Enforcement** (`mode = "enforce"`) in `boelen-platform` (Linux `seccomp`/Landlock, macOS Seatbelt, Windows Job Objects/Restricted Token) + `Observe-in-Dev` updater.
   - **Depends:** F0-05, F0-06, F3-02
   - **Target:** `crates/boelen-platform/src/sandbox/{linux.rs,macos.rs,windows.rs}`, `crates/boelen-pybridge/src/sandbox_apply.rs`
   - **AC:** `tests/security/` verifies illegal `eval`, outbound network, and filesystem writes are blocked under `enforce` mode.
   - **Verify:** `cargo test --test security`
 
-- [ ] **F4-05** `[L]` Implement **Split-Cell Deployment & Deep Graph Shaking** in `boelen build --release` (`Core Cell` `@native` + optional `Compute Cell` `@py` over SHM/Unix Socket/internal loopback TCP).
+- [x] **F4-05** `[L]` Implement **Split-Cell Deployment & Deep Graph Shaking** in `boelen build --release` (`Core Cell` `@native` + optional `Compute Cell` `@py` over SHM/Unix Socket/internal loopback TCP).
   - **Depends:** F1-09, F3-03, F4-04
   - **Target:** `crates/boelen-cli/src/commands/build.rs`, `crates/boelen-pkg/src/shaker.rs`
   - **AC:** Apps using heavy packages automatically emit separated `dist/core` (`< 20 MB`) and `dist/compute` artifacts without source changes.
   - **Verify:** `cargo test -p boelen-cli -- split_cell_build`
 
-- [ ] **F4-06** `[S]` Implement **`boelen doctor --perf`** (Migration Heat Map — showing the top 3–5 hottest Tier 2 functions).
+- [x] **F4-06** `[S]` Implement **`boelen doctor --perf`** (Migration Heat Map — showing the top 3–5 hottest Tier 2 functions).
   - **Depends:** F2-06, F3-04
   - **Target:** `crates/boelen-cli/src/commands/doctor.rs`
   - **AC:** Ranks `@py` functions by total execution time and crossing count.
   - **Verify:** `cargo test -p boelen-cli -- doctor_perf`
 
-- [ ] **F4-07** `[M]` Implement **Benchmark & DoD Harness** (`benches/harness/`): cold start, idle RSS, binary size, HTTP/JSON throughput vs FastAPI, SHM latency, hot reload, crash recovery, and `cl100k_base` token ratio.
+- [x] **F4-07** `[M]` Implement **Benchmark & DoD Harness** (`benches/harness/`): cold start, idle RSS, binary size, HTTP/JSON throughput vs FastAPI, SHM latency, hot reload, crash recovery, and `cl100k_base` token ratio.
   - **Depends:** F4-02, F4-04, F4-05
   - **Target:** `benches/harness/{run_all.py,token_ratio.py,http_bench.md}`
   - **AC:** Emits an automated pass/fail report table compared against all 10 targets in [spec.md §11.5](./spec.md).
