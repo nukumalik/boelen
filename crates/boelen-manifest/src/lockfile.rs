@@ -27,7 +27,14 @@ pub struct LockedPackage {
 
 impl BoelenLock {
     pub fn from_toml(input: &str) -> Result<Self, ManifestError> {
-        Ok(toml::from_str(input)?)
+        let parsed: Self = toml::from_str(input)?;
+        if parsed.version != 1 {
+            return Err(ManifestError::UnsupportedSchema(format!(
+                "boelen.lock version {}",
+                parsed.version
+            )));
+        }
+        Ok(parsed)
     }
 
     pub fn to_toml(&self) -> Result<String, ManifestError> {

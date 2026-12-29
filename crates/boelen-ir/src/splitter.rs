@@ -82,18 +82,51 @@ pub fn split_module(module: &IrModule) -> BTreeMap<String, SplitDecision> {
 fn scan_stmts(stmts: &[IrStmt]) -> Option<String> {
     for stmt in stmts {
         match &stmt.kind {
-            IrStmtKind::Expr(e) | IrStmtKind::Assign { value: e, .. } => {
+            IrStmtKind::Expr(e)
+            | IrStmtKind::Assign { value: e, .. }
+            | IrStmtKind::AugAssign { value: e, .. }
+            | IrStmtKind::SetField { value: e, .. } => {
                 if let Some(r) = scan_expr(e) {
                     return Some(r);
                 }
             }
-            IrStmtKind::Return(Some(e)) => {
+            IrStmtKind::SetIndex { index, value, .. } => {
+                if let Some(r) = scan_expr(index).or_else(|| scan_expr(value)) {
+                    return Some(r);
+                }
+            }
+            IrStmtKind::Return(Some(e)) | IrStmtKind::Raise(Some(e)) => {
                 if let Some(r) = scan_expr(e) {
                     return Some(r);
                 }
             }
-            IrStmtKind::If { body, orelse, .. } => {
-                if let Some(r) = scan_stmts(body).or_else(|| scan_stmts(orelse)) {
+            IrStmtKind::If { test, body, orelse } => {
+                if let Some(r) = scan_expr(test)
+                    .or_else(|| scan_stmts(body))
+                    .or_else(|| scan_stmts(orelse))
+                {
+                    return Some(r);
+                }
+            }
+            IrStmtKind::Match { subject, cases } => {
+                if let Some(r) = scan_expr(subject) {
+                    return Some(r);
+                }
+                for (_, body) in cases {
+                    if let Some(r) = scan_stmts(body) {
+                        return Some(r);
+                    }
+                }
+            }
+            IrStmtKind::Try {
+                body,
+                handler,
+                finalbody,
+            } => {
+                if let Some(r) = scan_stmts(body)
+                    .or_else(|| scan_stmts(handler))
+                    .or_else(|| scan_stmts(finalbody))
+                {
                     return Some(r);
                 }
             }
@@ -133,6 +166,9 @@ fn scan_expr(expr: &IrExpr) -> Option<String> {
             {
                 return Some(format!("pypi:{name}"));
             }
+            if let Some(r) = scan_expr(object) {
+                return Some(r);
+            }
             for a in args {
                 if let Some(r) = scan_expr(a) {
                     return Some(r);
@@ -140,7 +176,26 @@ fn scan_expr(expr: &IrExpr) -> Option<String> {
             }
             None
         }
-        IrExpr::BinOp { left, right, .. } => scan_expr(left).or_else(|| scan_expr(right)),
+        IrExpr::BinOp { left, right, .. } | IrExpr::Compare { left, right, .. } => {
+            scan_expr(left).or_else(|| scan_expr(right))
+        }
+        IrExpr::UnaryOp { operand, .. } | IrExpr::Field { object: operand, .. } => {
+            scan_expr(operand)
+        }
+        IrExpr::BoolOp { values, .. } | IrExpr::List(values) => {
+            values.iter().find_map(scan_expr)
+        }
+        IrExpr::Index { object, index } => scan_expr(object).or_else(|| scan_expr(index)),
+        IrExpr::Dict(entries) => entries
+            .iter()
+            .find_map(|(k, v)| scan_expr(k).or_else(|| scan_expr(v))),
+        IrExpr::FString(parts) => parts.iter().find_map(|p| match p {
+            crate::ir::IrFPart::Expr(e) => scan_expr(e),
+            crate::ir::IrFPart::Literal(_) => None,
+        }),
+        IrExpr::IfExp { test, body, orelse } => scan_expr(test)
+            .or_else(|| scan_expr(body))
+            .or_else(|| scan_expr(orelse)),
         _ => None,
     }
 }

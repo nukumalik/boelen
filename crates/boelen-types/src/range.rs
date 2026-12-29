@@ -54,43 +54,56 @@ fn walk_stmts(stmts: &[Stmt], out: &mut BTreeMap<String, LoopRangeInfo>) {
                     && let ExprKind::Name(name) = &func.kind
                     && name == "range"
                 {
-                    let (start, stop) = match args.as_slice() {
-                        [only] => (Some(0), eval_const_int(only)),
-                        [a, b] | [a, b, _] => (eval_const_int(a), eval_const_int(b)),
-                        _ => (None, None),
+                    let (start, stop, step) = match args.as_slice() {
+                        [only] => (Some(0), eval_const_int(only), Some(1)),
+                        [a, b] => (eval_const_int(a), eval_const_int(b), Some(1)),
+                        [a, b, s] => (eval_const_int(a), eval_const_int(b), eval_const_int(s)),
+                        _ => (None, None, None),
                     };
-                    if let (Some(lo), Some(hi)) = (start, stop)
-                        && hi > lo
+                    if let (Some(lo), Some(hi), Some(st)) = (start, stop, step)
+                        && st != 0
                     {
-                        let r = IntRange {
-                            min: lo,
-                            max: hi.saturating_sub(1),
-                        };
-                        out.insert(
-                            target.clone(),
-                            LoopRangeInfo {
-                                var: target.clone(),
-                                range: r,
-                                overflow_check: !r.is_safe_for_inc(),
-                            },
-                        );
-                    } else {
-                        // Bounded by a runtime parameter `n` — in Phase 1 we treat
-                        // `range(0, n)` with non-negative start as overflow-check-free
-                        // for the loop counter when `n` is an `i64` parameter.
-                        if start == Some(0) && args.len() <= 2 {
+                        if st > 0 && hi > lo {
+                            let r = IntRange {
+                                min: lo,
+                                max: hi.saturating_sub(1),
+                            };
                             out.insert(
                                 target.clone(),
                                 LoopRangeInfo {
                                     var: target.clone(),
-                                    range: IntRange {
-                                        min: 0,
-                                        max: i64::MAX - 1,
-                                    },
-                                    overflow_check: false,
+                                    range: r,
+                                    overflow_check: !r.is_safe_for_inc(),
+                                },
+                            );
+                        } else if st < 0 && lo > hi {
+                            let r = IntRange {
+                                min: hi.saturating_add(1),
+                                max: lo,
+                            };
+                            out.insert(
+                                target.clone(),
+                                LoopRangeInfo {
+                                    var: target.clone(),
+                                    range: r,
+                                    overflow_check: lo < i64::MAX && hi > i64::MIN,
                                 },
                             );
                         }
+                    } else if start == Some(0) && args.len() <= 2 {
+                        // Runtime upper bound `n` is not statically proven <= i64::MAX;
+                        // keep overflow_check enabled for soundness.
+                        out.insert(
+                            target.clone(),
+                            LoopRangeInfo {
+                                var: target.clone(),
+                                range: IntRange {
+                                    min: 0,
+                                    max: i64::MAX,
+                                },
+                                overflow_check: true,
+                            },
+                        );
                     }
                 }
                 walk_stmts(body, out);
@@ -142,6 +155,6 @@ def sum_n(n: int) -> int:
         let ranges = analyze_ranges(f);
         assert!(!ranges["i"].overflow_check);
         assert_eq!(ranges["i"].range, IntRange { min: 0, max: 99 });
-        assert!(!ranges["j"].overflow_check);
+        assert!(ranges["j"].overflow_check);
     }
 }

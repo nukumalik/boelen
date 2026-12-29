@@ -99,30 +99,36 @@ fn check_stmts(
                 }
             }
             StmtKind::FunctionDef(f) => {
-                let mut fn_consts = consts.clone();
+                // Separate local scope so shadowing a module-level const is not flagged as E001.
+                let mut fn_consts = HashSet::new();
                 check_stmts(&f.body, &mut fn_consts, f.is_py(), diags);
             }
             StmtKind::ClassDef(c) => {
-                let mut cls_consts = consts.clone();
+                let mut cls_consts = HashSet::new();
                 check_stmts(&c.body, &mut cls_consts, in_py, diags);
             }
             StmtKind::If { test, body, orelse } => {
                 check_expr(test, consts, in_py, diags);
-                check_stmts(body, consts, in_py, diags);
-                check_stmts(orelse, consts, in_py, diags);
+                let mut body_consts = consts.clone();
+                let mut else_consts = consts.clone();
+                check_stmts(body, &mut body_consts, in_py, diags);
+                check_stmts(orelse, &mut else_consts, in_py, diags);
             }
             StmtKind::For { iter, body, .. } => {
                 check_expr(iter, consts, in_py, diags);
-                check_stmts(body, consts, in_py, diags);
+                let mut body_consts = consts.clone();
+                check_stmts(body, &mut body_consts, in_py, diags);
             }
             StmtKind::While { test, body } => {
                 check_expr(test, consts, in_py, diags);
-                check_stmts(body, consts, in_py, diags);
+                let mut body_consts = consts.clone();
+                check_stmts(body, &mut body_consts, in_py, diags);
             }
             StmtKind::Match { subject, cases } => {
                 check_expr(subject, consts, in_py, diags);
                 for c in cases {
-                    check_stmts(&c.body, consts, in_py, diags);
+                    let mut case_consts = consts.clone();
+                    check_stmts(&c.body, &mut case_consts, in_py, diags);
                 }
             }
             StmtKind::Try {
@@ -130,11 +136,14 @@ fn check_stmts(
                 handlers,
                 finalbody,
             } => {
-                check_stmts(body, consts, in_py, diags);
+                let mut try_consts = consts.clone();
+                check_stmts(body, &mut try_consts, in_py, diags);
                 for h in handlers {
-                    check_stmts(&h.body, consts, in_py, diags);
+                    let mut h_consts = consts.clone();
+                    check_stmts(&h.body, &mut h_consts, in_py, diags);
                 }
-                check_stmts(finalbody, consts, in_py, diags);
+                let mut f_consts = consts.clone();
+                check_stmts(finalbody, &mut f_consts, in_py, diags);
             }
             StmtKind::With { items, body } => {
                 for item in items {

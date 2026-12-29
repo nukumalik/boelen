@@ -23,36 +23,43 @@ pub fn emit_c(module: &IrModule) -> EmitOutput {
 
     let _ = writeln!(out, "#include \"boelen_rt.h\"");
     let _ = writeln!(out, "#include <math.h>");
+    let _ = writeln!(out, "#include <string.h>");
     let _ = writeln!(out);
+    let mut line_no: usize = 5;
 
     // Emit global UPPER_SNAKE_CASE constants.
     for g in &module.globals {
-        let c_line = count_lines(&out);
-        smap.record(c_line, g.line);
+        smap.record(line_no, g.line);
         let _ = writeln!(out, "#line {} \"{}\"", g.line, escape_c_str(&module.file));
         let _ = writeln!(
             out,
             "static const {} {} = {};",
             c_type(&g.ty),
-            g.name,
+            c_ident(&g.name),
             emit_expr(&g.value, &BTreeMap::new(), &BTreeMap::new())
         );
+        line_no += 2;
     }
     if !module.globals.is_empty() {
         let _ = writeln!(out);
+        line_no += 1;
     }
 
     // Emit structs (dataclasses & Unified Shape Structs).
     for s in &module.structs {
         let _ = writeln!(out, "typedef struct {{");
+        line_no += 1;
         for (fname, (fty, opt)) in &s.fields {
             if *opt {
                 let _ = writeln!(out, "    bool has_{fname};");
+                line_no += 1;
             }
             let _ = writeln!(out, "    {} {fname};", c_type(fty));
+            line_no += 1;
         }
-        let _ = writeln!(out, "}} {};", s.name);
+        let _ = writeln!(out, "}} {};", c_ident(&s.name));
         let _ = writeln!(out);
+        line_no += 2;
     }
 
     // Build function return type map for print/expression typing.
@@ -71,11 +78,13 @@ pub fn emit_c(module: &IrModule) -> EmitOutput {
             out,
             "static {} {}({params});",
             c_type(&f.return_type),
-            f.name
+            c_ident(&f.name)
         );
+        line_no += 1;
     }
     if !module.functions.is_empty() {
         let _ = writeln!(out);
+        line_no += 1;
     }
 
     // Function definitions.
@@ -83,17 +92,26 @@ pub fn emit_c(module: &IrModule) -> EmitOutput {
         if f.is_py {
             continue;
         }
-        emit_fn(f, &module.file, &fn_rets, &mut out, &mut smap);
+        emit_fn(f, &module.file, &fn_rets, &mut out, &mut line_no, &mut smap);
     }
 
     // Entry point `main()`.
     let _ = writeln!(out, "int main(void) {{");
+    line_no += 1;
     let mut top_types: BTreeMap<String, LoweredType> = BTreeMap::new();
     for g in &module.globals {
         top_types.insert(g.name.clone(), g.ty.clone());
     }
     for stmt in &module.top_level {
-        emit_stmt(stmt, 1, &mut top_types, &fn_rets, &mut out, &mut smap);
+        emit_stmt(
+            stmt,
+            1,
+            &mut top_types,
+            &fn_rets,
+            &mut out,
+            &mut line_no,
+            &mut smap,
+        );
     }
     let _ = writeln!(out, "    return 0;");
     let _ = writeln!(out, "}}");
@@ -104,13 +122,24 @@ pub fn emit_c(module: &IrModule) -> EmitOutput {
     }
 }
 
+fn c_ident(name: &str) -> String {
+    match name {
+        "auto" | "break" | "case" | "char" | "const" | "continue" | "default" | "do" | "double"
+        | "else" | "enum" | "extern" | "float" | "for" | "goto" | "if" | "inline" | "int"
+        | "long" | "register" | "restrict" | "return" | "short" | "signed" | "sizeof"
+        | "static" | "struct" | "switch" | "typedef" | "union" | "unsigned" | "void"
+        | "volatile" | "while" | "main" => format!("_bln_kw_{name}"),
+        other => other.to_string(),
+    }
+}
+
 fn fmt_params(params: &[(String, LoweredType)]) -> String {
     if params.is_empty() {
         "void".to_string()
     } else {
         params
             .iter()
-            .map(|(n, t)| format!("{} {n}", c_type(t)))
+            .map(|(n, t)| format!("{} {}", c_type(t), c_ident(n)))
             .collect::<Vec<_>>()
             .join(", ")
     }
@@ -127,10 +156,6 @@ fn c_type(ty: &LoweredType) -> &'static str {
     }
 }
 
-fn count_lines(s: &str) -> usize {
-    s.bytes().filter(|&b| b == b'\n').count() + 1
-}
-
 fn escape_c_str(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {
@@ -140,6 +165,10 @@ fn escape_c_str(s: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
+            '\0' => out.push_str("\\0"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\x{:02x}", c as u32);
+            }
             c => out.push(c),
         }
     }
@@ -151,18 +180,19 @@ fn emit_fn(
     py_file: &str,
     fn_rets: &BTreeMap<String, LoweredType>,
     out: &mut String,
+    line_no: &mut usize,
     smap: &mut SourceMap,
 ) {
-    let c_line = count_lines(out);
-    smap.record(c_line, f.line);
+    smap.record(*line_no, f.line);
     let _ = writeln!(out, "#line {} \"{}\"", f.line, escape_c_str(py_file));
     let _ = writeln!(
         out,
         "static {} {}({}) {{",
         c_type(&f.return_type),
-        f.name,
+        c_ident(&f.name),
         fmt_params(&f.params)
     );
+    *line_no += 2;
 
     let mut local_types: BTreeMap<String, LoweredType> = BTreeMap::new();
     for (n, t) in &f.params {
@@ -173,10 +203,11 @@ fn emit_fn(
     }
 
     for stmt in &f.body {
-        emit_stmt(stmt, 1, &mut local_types, fn_rets, out, smap);
+        emit_stmt(stmt, 1, &mut local_types, fn_rets, out, line_no, smap);
     }
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
+    *line_no += 2;
 }
 
 fn emit_stmt(
@@ -185,11 +216,11 @@ fn emit_stmt(
     var_types: &mut BTreeMap<String, LoweredType>,
     fn_rets: &BTreeMap<String, LoweredType>,
     out: &mut String,
+    line_no: &mut usize,
     smap: &mut SourceMap,
 ) {
     let pad = "    ".repeat(depth);
-    let c_line = count_lines(out);
-    smap.record(c_line, stmt.line);
+    smap.record(*line_no, stmt.line);
 
     match &stmt.kind {
         IrStmtKind::Assign {
@@ -202,47 +233,73 @@ fn emit_stmt(
             if !var_types.contains_key(target) {
                 var_types.insert(target.clone(), inferred);
             }
+            let ident = c_ident(target);
             if *is_decl {
                 let _ = writeln!(
                     out,
-                    "{pad}{} {target} = {};",
+                    "{pad}{} {ident} = {};",
                     c_type(&ty),
                     emit_expr(value, var_types, fn_rets)
                 );
             } else {
                 let _ = writeln!(
                     out,
-                    "{pad}{target} = {};",
+                    "{pad}{ident} = {};",
                     emit_expr(value, var_types, fn_rets)
                 );
             }
+            *line_no += 1;
         }
         IrStmtKind::AugAssign { target, op, value } => {
-            let _ = writeln!(
-                out,
-                "{pad}{target} {}= {};",
-                c_binop(*op),
-                emit_expr(value, var_types, fn_rets)
-            );
+            let ident = c_ident(target);
+            let rhs = emit_expr(value, var_types, fn_rets);
+            match op {
+                BinOp::Pow => {
+                    let _ = writeln!(out, "{pad}{ident} = pow((double)({ident}), (double)({rhs}));");
+                }
+                BinOp::FloorDiv => {
+                    let _ = writeln!(
+                        out,
+                        "{pad}{ident} = (int64_t)floor((double)({ident}) / (double)({rhs}));"
+                    );
+                }
+                BinOp::Mod => {
+                    let _ = writeln!(
+                        out,
+                        "{pad}{ident} = (({ident} % ({rhs})) + ({rhs})) % ({rhs});"
+                    );
+                }
+                other => {
+                    let _ = writeln!(out, "{pad}{ident} {}= {rhs};", c_binop(*other));
+                }
+            }
+            *line_no += 1;
         }
         IrStmtKind::Return(Some(v)) => {
             let _ = writeln!(out, "{pad}return {};", emit_expr(v, var_types, fn_rets));
+            *line_no += 1;
         }
         IrStmtKind::Return(None) => {
             let _ = writeln!(out, "{pad}return;");
+            *line_no += 1;
         }
         IrStmtKind::If { test, body, orelse } => {
             let _ = writeln!(out, "{pad}if ({}) {{", emit_expr(test, var_types, fn_rets));
+            *line_no += 1;
+            let mut body_types = var_types.clone();
             for s in body {
-                emit_stmt(s, depth + 1, var_types, fn_rets, out, smap);
+                emit_stmt(s, depth + 1, &mut body_types, fn_rets, out, line_no, smap);
             }
             if !orelse.is_empty() {
                 let _ = writeln!(out, "{pad}}} else {{");
+                *line_no += 1;
+                let mut else_types = var_types.clone();
                 for s in orelse {
-                    emit_stmt(s, depth + 1, var_types, fn_rets, out, smap);
+                    emit_stmt(s, depth + 1, &mut else_types, fn_rets, out, line_no, smap);
                 }
             }
             let _ = writeln!(out, "{pad}}}");
+            *line_no += 1;
         }
         IrStmtKind::ForRange {
             var,
@@ -252,18 +309,28 @@ fn emit_stmt(
             body,
             ..
         } => {
-            var_types.insert(var.clone(), LoweredType::I64);
+            let mut loop_types = var_types.clone();
+            loop_types.insert(var.clone(), LoweredType::I64);
+            let ident = c_ident(var);
+            let stop_tmp = format!("_bln_stop_{ident}_{}", *line_no);
+            let step_tmp = format!("_bln_step_{ident}_{}", *line_no);
             let _ = writeln!(
                 out,
-                "{pad}for (int64_t {var} = {}; {var} < {}; {var} += {}) {{",
-                emit_expr(start, var_types, fn_rets),
-                emit_expr(stop, var_types, fn_rets),
-                emit_expr(step, var_types, fn_rets),
+                "{pad}{{ int64_t {stop_tmp} = {}; int64_t {step_tmp} = {};",
+                emit_expr(stop, &loop_types, fn_rets),
+                emit_expr(step, &loop_types, fn_rets),
             );
+            let _ = writeln!(
+                out,
+                "{pad}for (int64_t {ident} = {}; ({step_tmp} > 0) ? ({ident} < {stop_tmp}) : (({step_tmp} < 0) ? ({ident} > {stop_tmp}) : 0); {ident} += {step_tmp}) {{",
+                emit_expr(start, &loop_types, fn_rets),
+            );
+            *line_no += 2;
             for s in body {
-                emit_stmt(s, depth + 1, var_types, fn_rets, out, smap);
+                emit_stmt(s, depth + 1, &mut loop_types, fn_rets, out, line_no, smap);
             }
-            let _ = writeln!(out, "{pad}}}");
+            let _ = writeln!(out, "{pad}}} }}");
+            *line_no += 1;
         }
         IrStmtKind::While { test, body } => {
             let _ = writeln!(
@@ -271,33 +338,60 @@ fn emit_stmt(
                 "{pad}while ({}) {{",
                 emit_expr(test, var_types, fn_rets)
             );
+            *line_no += 1;
+            let mut loop_types = var_types.clone();
             for s in body {
-                emit_stmt(s, depth + 1, var_types, fn_rets, out, smap);
+                emit_stmt(s, depth + 1, &mut loop_types, fn_rets, out, line_no, smap);
             }
             let _ = writeln!(out, "{pad}}}");
+            *line_no += 1;
         }
         IrStmtKind::Match { subject, cases } => {
-            let subj_expr = emit_expr(subject, var_types, fn_rets);
-            for (idx, (pat, body)) in cases.iter().enumerate() {
-                let kw = if idx == 0 { "if" } else { "else if" };
+            let subj_ty = infer_ir_expr_type(subject, var_types, fn_rets);
+            let subj_tmp = format!("_bln_match_{}", *line_no);
+            let _ = writeln!(
+                out,
+                "{pad}{{ {} {subj_tmp} = {};",
+                c_type(&subj_ty),
+                emit_expr(subject, var_types, fn_rets)
+            );
+            *line_no += 1;
+            let mut emitted_any = false;
+            for (pat, body) in cases {
                 match pat {
                     Pattern::Wildcard => {
-                        if idx == 0 {
-                            let _ = writeln!(out, "{pad}{{");
-                        } else {
+                        if emitted_any {
                             let _ = writeln!(out, "{pad}else {{");
+                        } else {
+                            let _ = writeln!(out, "{pad}{{");
                         }
+                        *line_no += 1;
+                        let mut case_types = var_types.clone();
+                        for s in body {
+                            emit_stmt(s, depth + 1, &mut case_types, fn_rets, out, line_no, smap);
+                        }
+                        let _ = writeln!(out, "{pad}}}");
+                        *line_no += 1;
+                        // Wildcard matches everything; subsequent arms are unreachable.
+                        break;
                     }
                     other => {
-                        let cond = emit_pattern_cond(&subj_expr, other);
+                        let kw = if emitted_any { "else if" } else { "if" };
+                        let cond = emit_pattern_cond(&subj_tmp, other);
                         let _ = writeln!(out, "{pad}{kw} ({cond}) {{");
+                        *line_no += 1;
+                        let mut case_types = var_types.clone();
+                        for s in body {
+                            emit_stmt(s, depth + 1, &mut case_types, fn_rets, out, line_no, smap);
+                        }
+                        let _ = writeln!(out, "{pad}}}");
+                        *line_no += 1;
+                        emitted_any = true;
                     }
                 }
-                for s in body {
-                    emit_stmt(s, depth + 1, var_types, fn_rets, out, smap);
-                }
-                let _ = writeln!(out, "{pad}}}");
             }
+            let _ = writeln!(out, "{pad}}}");
+            *line_no += 1;
         }
         IrStmtKind::Try {
             body,
@@ -305,38 +399,58 @@ fn emit_stmt(
             finalbody,
         } => {
             let _ = writeln!(out, "{pad}{{ /* try */");
+            *line_no += 1;
+            let mut try_types = var_types.clone();
             for s in body {
-                emit_stmt(s, depth + 1, var_types, fn_rets, out, smap);
+                emit_stmt(s, depth + 1, &mut try_types, fn_rets, out, line_no, smap);
             }
             let _ = writeln!(out, "{pad}}}");
+            *line_no += 1;
             if !finalbody.is_empty() {
                 let _ = writeln!(out, "{pad}{{ /* finally */");
+                *line_no += 1;
+                let mut fin_types = var_types.clone();
                 for s in finalbody {
-                    emit_stmt(s, depth + 1, var_types, fn_rets, out, smap);
+                    emit_stmt(s, depth + 1, &mut fin_types, fn_rets, out, line_no, smap);
                 }
                 let _ = writeln!(out, "{pad}}}");
+                *line_no += 1;
             }
         }
         IrStmtKind::With { body, .. } => {
             let _ = writeln!(out, "{pad}{{ /* with */");
+            *line_no += 1;
+            let mut with_types = var_types.clone();
             for s in body {
-                emit_stmt(s, depth + 1, var_types, fn_rets, out, smap);
+                emit_stmt(s, depth + 1, &mut with_types, fn_rets, out, line_no, smap);
             }
             let _ = writeln!(out, "{pad}}}");
+            *line_no += 1;
         }
         IrStmtKind::Expr(IrExpr::Call { func, args }) if func == "print" => {
-            emit_print(args, &pad, var_types, fn_rets, out);
+            *line_no += emit_print(args, &pad, var_types, fn_rets, out);
         }
         IrStmtKind::Expr(e) => {
             let _ = writeln!(out, "{pad}(void)({});", emit_expr(e, var_types, fn_rets));
+            *line_no += 1;
         }
         IrStmtKind::Break => {
             let _ = writeln!(out, "{pad}break;");
+            *line_no += 1;
         }
         IrStmtKind::Continue => {
             let _ = writeln!(out, "{pad}continue;");
+            *line_no += 1;
         }
-        _ => {}
+        IrStmtKind::Pass => {}
+        other => {
+            let _ = writeln!(
+                out,
+                "{pad}#error \"boelen-codegen-c: unsupported IR statement: {:?}\"",
+                std::mem::discriminant(other)
+            );
+            *line_no += 1;
+        }
     }
 }
 
@@ -346,10 +460,12 @@ fn emit_print(
     var_types: &BTreeMap<String, LoweredType>,
     fn_rets: &BTreeMap<String, LoweredType>,
     out: &mut String,
-) {
+) -> usize {
+    let mut lines = 0usize;
     for (idx, arg) in args.iter().enumerate() {
         if idx > 0 {
             let _ = writeln!(out, "{pad}printf(\" \");");
+            lines += 1;
         }
         match arg {
             IrExpr::FString(parts) => {
@@ -357,17 +473,19 @@ fn emit_print(
                     match p {
                         IrFPart::Literal(s) => {
                             let _ = writeln!(out, "{pad}printf(\"%s\", \"{}\");", escape_c_str(s));
+                            lines += 1;
                         }
                         IrFPart::Expr(e) => {
-                            emit_print_single(e, pad, var_types, fn_rets, out);
+                            lines += emit_print_single(e, pad, var_types, fn_rets, out);
                         }
                     }
                 }
             }
-            other => emit_print_single(other, pad, var_types, fn_rets, out),
+            other => lines += emit_print_single(other, pad, var_types, fn_rets, out),
         }
     }
     let _ = writeln!(out, "{pad}printf(\"\\n\");");
+    lines + 1
 }
 
 fn emit_print_single(
@@ -376,7 +494,7 @@ fn emit_print_single(
     var_types: &BTreeMap<String, LoweredType>,
     fn_rets: &BTreeMap<String, LoweredType>,
     out: &mut String,
-) {
+) -> usize {
     let ty = infer_ir_expr_type(expr, var_types, fn_rets);
     let rendered = emit_expr(expr, var_types, fn_rets);
     match ty {
@@ -396,6 +514,7 @@ fn emit_print_single(
             let _ = writeln!(out, "{pad}printf(\"%lld\", (long long)({rendered}));");
         }
     }
+    1
 }
 
 fn emit_pattern_cond(subj: &str, pat: &Pattern) -> String {
@@ -455,23 +574,34 @@ fn emit_expr(
     match expr {
         IrExpr::Int(v) => format!("{v}LL"),
         IrExpr::Float(v) => {
-            let s = format!("{v}");
-            if s.contains('.') || s.contains('e') || s.contains('E') {
-                s
+            if v.is_nan() {
+                "NAN".to_string()
+            } else if v.is_infinite() {
+                if v.is_sign_positive() {
+                    "INFINITY".to_string()
+                } else {
+                    "(-INFINITY)".to_string()
+                }
             } else {
-                format!("{s}.0")
+                let s = format!("{v}");
+                if s.contains('.') || s.contains('e') || s.contains('E') {
+                    s
+                } else {
+                    format!("{s}.0")
+                }
             }
         }
         IrExpr::Bool(b) => if *b { "true" } else { "false" }.to_string(),
         IrExpr::Str(s) => format!("\"{}\"", escape_c_str(s)),
         IrExpr::None => "0".to_string(),
-        IrExpr::Var(n) => n.clone(),
+        IrExpr::Var(n) => c_ident(n),
         IrExpr::BinOp { left, op, right } => {
             let l = emit_expr(left, var_types, fn_rets);
             let r = emit_expr(right, var_types, fn_rets);
             match op {
                 BinOp::Div => format!("((double)({l}) / (double)({r}))"),
-                BinOp::FloorDiv => format!("((int64_t)({l}) / (int64_t)({r}))"),
+                BinOp::FloorDiv => format!("((int64_t)floor((double)({l}) / (double)({r})))"),
+                BinOp::Mod => format!("((({l}) % ({r}) + ({r})) % ({r}))"),
                 BinOp::Pow => format!("pow((double)({l}), (double)({r}))"),
                 other => format!("(({l}) {} ({r}))", c_binop(*other)),
             }
@@ -487,6 +617,12 @@ fn emit_expr(
             format!("({sym}({inner}))")
         }
         IrExpr::BoolOp { op, values } => {
+            if values.is_empty() {
+                return match op {
+                    BoolOp::And => "true".to_string(),
+                    BoolOp::Or => "false".to_string(),
+                };
+            }
             let sym = match op {
                 BoolOp::And => " && ",
                 BoolOp::Or => " || ",
@@ -515,7 +651,9 @@ fn emit_expr(
                 CmpOp::LtE => "<=",
                 CmpOp::Gt => ">",
                 CmpOp::GtE => ">=",
-                _ => "==",
+                CmpOp::In | CmpOp::NotIn => {
+                    return "/* unsupported in/not-in */ (0)".to_string();
+                }
             };
             format!("(({l}) {sym} ({r}))")
         }
@@ -524,7 +662,7 @@ fn emit_expr(
                 .iter()
                 .map(|a| emit_expr(a, var_types, fn_rets))
                 .collect();
-            format!("{func}({})", rendered.join(", "))
+            format!("{}({})", c_ident(func), rendered.join(", "))
         }
         IrExpr::IfExp { test, body, orelse } => format!(
             "(({}) ? ({}) : ({}))",

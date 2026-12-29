@@ -38,7 +38,9 @@ pub fn find_batchable_loops(module: &IrModule) -> Vec<BatchPlan> {
                 && let Some(target) = find_py_call(body, &py_fns)
             {
                 let count = match (start, stop) {
-                    (IrExpr::Int(a), IrExpr::Int(b)) if b > a => Some((b - a) as u64),
+                    (IrExpr::Int(a), IrExpr::Int(b)) if b > a => {
+                        u64::try_from(*b as i128 - *a as i128).ok()
+                    }
                     _ => None,
                 };
                 plans.push(BatchPlan {

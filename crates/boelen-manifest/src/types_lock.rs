@@ -11,6 +11,7 @@ pub const TYPES_LOCK_SCHEMA: &str = "boelen-lock/v1";
 
 /// Root representation of `.boelen/types.lock`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TypesLock {
     pub meta: LockMeta,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -21,6 +22,7 @@ pub struct TypesLock {
 
 /// `[meta]` header of `.boelen/types.lock`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LockMeta {
     pub schema: String,
     pub compiler: String,
@@ -45,6 +47,7 @@ pub enum Tier {
 
 /// Entry under `[types."<symbol>"]`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TypeEntry {
     pub tier: Tier,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -65,6 +68,7 @@ pub struct TypeEntry {
 
 /// Entry under `[capabilities."<package>"]`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CapabilityEntry {
     pub net: bool,
     pub fs_read: Vec<String>,

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use boelen_frontend::{
-    BoelenAst, Expr, ExprKind, FStringPart, FunctionDef, Stmt, StmtKind, is_upper_snake_case,
+    BoelenAst, CmpOp, Expr, ExprKind, FStringPart, FunctionDef, Stmt, StmtKind, is_upper_snake_case,
 };
 use boelen_types::{DictShape, LoweredType, TypedModule, lower_type};
 
@@ -49,6 +49,30 @@ pub fn lower_module(ast: &BoelenAst, typed: &TypedModule) -> IrModule {
 
     for stmt in &ast.body {
         match &stmt.kind {
+            StmtKind::AnnAssign {
+                target,
+                value: Some(value),
+                ..
+            } => {
+                if let ExprKind::Name(name) = &target.kind
+                    && is_upper_snake_case(name)
+                {
+                    let ty = typed
+                        .env
+                        .globals
+                        .get(name)
+                        .map(lower_type)
+                        .unwrap_or(LoweredType::AnyVal);
+                    globals.push(IrGlobalConst {
+                        name: name.clone(),
+                        ty,
+                        value: lower_expr(value),
+                        line: stmt.span.line,
+                    });
+                    continue;
+                }
+                top_level.push(lower_stmt(stmt, &mut declared_top, &BTreeMap::new()));
+            }
             StmtKind::Assign { target, value } => {
                 if let ExprKind::Name(name) = &target.kind
                     && is_upper_snake_case(name)
@@ -67,7 +91,7 @@ pub fn lower_module(ast: &BoelenAst, typed: &TypedModule) -> IrModule {
                     });
                     continue;
                 }
-                top_level.push(lower_stmt(stmt, &mut declared_top));
+                top_level.push(lower_stmt(stmt, &mut declared_top, &BTreeMap::new()));
             }
             StmtKind::FunctionDef(f) => {
                 if let Some(tf) = typed.functions.get(&f.name) {
@@ -80,11 +104,11 @@ pub fn lower_module(ast: &BoelenAst, typed: &TypedModule) -> IrModule {
             | StmtKind::Pass => {}
             StmtKind::If { test, body, .. } if is_main_guard(test) => {
                 for s in body {
-                    top_level.push(lower_stmt(s, &mut declared_top));
+                    top_level.push(lower_stmt(s, &mut declared_top, &BTreeMap::new()));
                 }
             }
             _ => {
-                top_level.push(lower_stmt(stmt, &mut declared_top));
+                top_level.push(lower_stmt(stmt, &mut declared_top, &BTreeMap::new()));
             }
         }
     }
@@ -100,8 +124,11 @@ pub fn lower_module(ast: &BoelenAst, typed: &TypedModule) -> IrModule {
 
 fn is_main_guard(expr: &Expr) -> bool {
     if let ExprKind::Compare {
-        left, comparators, ..
+        left,
+        ops,
+        comparators,
     } = &expr.kind
+        && ops.as_slice() == [CmpOp::Eq]
         && let ExprKind::Name(n) = &left.kind
         && n == "__name__"
         && let Some(first) = comparators.first()
@@ -125,7 +152,7 @@ fn lower_fn(f: &FunctionDef, tf: &boelen_types::TypedFunction, line: usize) -> I
             locals.insert(name.clone(), (lower_type(&info.ty), info.is_mut));
         }
     }
-    let loop_overflow_checks = tf
+    let loop_overflow_checks: BTreeMap<String, bool> = tf
         .loop_ranges
         .iter()
         .map(|(k, v)| (k.clone(), v.overflow_check))
@@ -134,7 +161,7 @@ fn lower_fn(f: &FunctionDef, tf: &boelen_types::TypedFunction, line: usize) -> I
     let body = f
         .body
         .iter()
-        .map(|s| lower_stmt(s, &mut declared))
+        .map(|s| lower_stmt(s, &mut declared, &loop_overflow_checks))
         .collect();
 
     IrFunction {
@@ -149,7 +176,11 @@ fn lower_fn(f: &FunctionDef, tf: &boelen_types::TypedFunction, line: usize) -> I
     }
 }
 
-fn lower_stmt(stmt: &Stmt, declared: &mut HashSet<String>) -> IrStmt {
+fn lower_stmt(
+    stmt: &Stmt,
+    declared: &mut HashSet<String>,
+    loop_overflow_checks: &BTreeMap<String, bool>,
+) -> IrStmt {
     let line = stmt.span.line;
     let kind = match &stmt.kind {
         StmtKind::Assign { target, value } => match &target.kind {
@@ -221,12 +252,24 @@ fn lower_stmt(stmt: &Stmt, declared: &mut HashSet<String>) -> IrStmt {
             }
         }
         StmtKind::Return { value } => IrStmtKind::Return(value.as_ref().map(lower_expr)),
-        StmtKind::If { test, body, orelse } => IrStmtKind::If {
-            test: lower_expr(test),
-            body: body.iter().map(|s| lower_stmt(s, declared)).collect(),
-            orelse: orelse.iter().map(|s| lower_stmt(s, declared)).collect(),
-        },
+        StmtKind::If { test, body, orelse } => {
+            let mut body_scope = declared.clone();
+            let mut else_scope = declared.clone();
+            IrStmtKind::If {
+                test: lower_expr(test),
+                body: body
+                    .iter()
+                    .map(|s| lower_stmt(s, &mut body_scope, loop_overflow_checks))
+                    .collect(),
+                orelse: orelse
+                    .iter()
+                    .map(|s| lower_stmt(s, &mut else_scope, loop_overflow_checks))
+                    .collect(),
+            }
+        }
         StmtKind::For { target, iter, body } => {
+            let mut body_scope = declared.clone();
+            body_scope.insert(target.clone());
             if let ExprKind::Call { func, args, .. } = &iter.kind
                 && let ExprKind::Name(fname) = &func.kind
                 && fname == "range"
@@ -237,36 +280,51 @@ fn lower_stmt(stmt: &Stmt, declared: &mut HashSet<String>) -> IrStmt {
                     [lo, hi, st] => (lower_expr(lo), lower_expr(hi), lower_expr(st)),
                     _ => (IrExpr::Int(0), IrExpr::Int(0), IrExpr::Int(1)),
                 };
-                declared.insert(target.clone());
+                let overflow_check = loop_overflow_checks.get(target).copied().unwrap_or(true);
                 IrStmtKind::ForRange {
                     var: target.clone(),
                     start,
                     stop,
                     step,
-                    overflow_check: false,
-                    body: body.iter().map(|s| lower_stmt(s, declared)).collect(),
+                    overflow_check,
+                    body: body
+                        .iter()
+                        .map(|s| lower_stmt(s, &mut body_scope, loop_overflow_checks))
+                        .collect(),
                 }
             } else {
-                declared.insert(target.clone());
                 IrStmtKind::ForEach {
                     var: target.clone(),
                     iter: lower_expr(iter),
-                    body: body.iter().map(|s| lower_stmt(s, declared)).collect(),
+                    body: body
+                        .iter()
+                        .map(|s| lower_stmt(s, &mut body_scope, loop_overflow_checks))
+                        .collect(),
                 }
             }
         }
-        StmtKind::While { test, body } => IrStmtKind::While {
-            test: lower_expr(test),
-            body: body.iter().map(|s| lower_stmt(s, declared)).collect(),
-        },
+        StmtKind::While { test, body } => {
+            let mut body_scope = declared.clone();
+            IrStmtKind::While {
+                test: lower_expr(test),
+                body: body
+                    .iter()
+                    .map(|s| lower_stmt(s, &mut body_scope, loop_overflow_checks))
+                    .collect(),
+            }
+        }
         StmtKind::Match { subject, cases } => IrStmtKind::Match {
             subject: lower_expr(subject),
             cases: cases
                 .iter()
                 .map(|c| {
+                    let mut case_scope = declared.clone();
                     (
                         c.pattern.clone(),
-                        c.body.iter().map(|s| lower_stmt(s, declared)).collect(),
+                        c.body
+                            .iter()
+                            .map(|s| lower_stmt(s, &mut case_scope, loop_overflow_checks))
+                            .collect(),
                     )
                 })
                 .collect(),
@@ -275,19 +333,36 @@ fn lower_stmt(stmt: &Stmt, declared: &mut HashSet<String>) -> IrStmt {
             body,
             handlers,
             finalbody,
-        } => IrStmtKind::Try {
-            body: body.iter().map(|s| lower_stmt(s, declared)).collect(),
-            handler: handlers
-                .first()
-                .map(|h| h.body.iter().map(|s| lower_stmt(s, declared)).collect())
-                .unwrap_or_default(),
-            finalbody: finalbody.iter().map(|s| lower_stmt(s, declared)).collect(),
-        },
+        } => {
+            let mut try_scope = declared.clone();
+            let mut h_scope = declared.clone();
+            let mut f_scope = declared.clone();
+            IrStmtKind::Try {
+                body: body
+                    .iter()
+                    .map(|s| lower_stmt(s, &mut try_scope, loop_overflow_checks))
+                    .collect(),
+                handler: handlers
+                    .first()
+                    .map(|h| {
+                        h.body
+                            .iter()
+                            .map(|s| lower_stmt(s, &mut h_scope, loop_overflow_checks))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                finalbody: finalbody
+                    .iter()
+                    .map(|s| lower_stmt(s, &mut f_scope, loop_overflow_checks))
+                    .collect(),
+            }
+        }
         StmtKind::With { items, body } => {
+            let mut with_scope = declared.clone();
             let (var, context) = match items.first() {
                 Some(it) => {
                     if let Some(v) = &it.optional_var {
-                        declared.insert(v.clone());
+                        with_scope.insert(v.clone());
                     }
                     (it.optional_var.clone(), lower_expr(&it.context_expr))
                 }
@@ -296,7 +371,10 @@ fn lower_stmt(stmt: &Stmt, declared: &mut HashSet<String>) -> IrStmt {
             IrStmtKind::With {
                 var,
                 context,
-                body: body.iter().map(|s| lower_stmt(s, declared)).collect(),
+                body: body
+                    .iter()
+                    .map(|s| lower_stmt(s, &mut with_scope, loop_overflow_checks))
+                    .collect(),
             }
         }
         StmtKind::Expr(e) => IrStmtKind::Expr(lower_expr(e)),

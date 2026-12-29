@@ -211,6 +211,46 @@ fn walk_expr(expr: &Expr, trackers: &mut BTreeMap<String, Tracker>) {
                 }
             }
         }
+        ExprKind::UnaryOp { operand, .. } => walk_expr(operand, trackers),
+        ExprKind::BoolOp { values, .. } => {
+            for v in values {
+                walk_expr(v, trackers);
+            }
+        }
+        ExprKind::Compare {
+            left, comparators, ..
+        } => {
+            walk_expr(left, trackers);
+            for c in comparators {
+                walk_expr(c, trackers);
+            }
+        }
+        ExprKind::List(elts) | ExprKind::Tuple(elts) => {
+            for e in elts {
+                walk_expr(e, trackers);
+            }
+        }
+        ExprKind::Dict(entries) => {
+            for (k, v) in entries {
+                if let Some(ke) = k {
+                    walk_expr(ke, trackers);
+                }
+                walk_expr(v, trackers);
+            }
+        }
+        ExprKind::Attribute { value, .. } => walk_expr(value, trackers),
+        ExprKind::ListComp { elt, iter, ifs, .. } => {
+            walk_expr(elt, trackers);
+            walk_expr(iter, trackers);
+            for cond in ifs {
+                walk_expr(cond, trackers);
+            }
+        }
+        ExprKind::IfExp { test, body, orelse } => {
+            walk_expr(test, trackers);
+            walk_expr(body, trackers);
+            walk_expr(orelse, trackers);
+        }
         _ => {}
     }
 }
