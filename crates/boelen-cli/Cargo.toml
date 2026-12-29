@@ -1,0 +1,24 @@
+[package]
+name = "boelen-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "boelen"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+boelen-codegen-c.workspace = true
+boelen-frontend.workspace = true
+boelen-http.workspace = true
+boelen-ir.workspace = true
+boelen-jit.workspace = true
+boelen-manifest.workspace = true
+boelen-pkg.workspace = true
+boelen-platform.workspace = true
+boelen-pybridge.workspace = true
+boelen-rt.workspace = true
+boelen-types.workspace = true
+clap.workspace = true

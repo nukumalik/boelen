@@ -1,0 +1,46 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/boelen-platform",
+    "crates/boelen-manifest",
+    "crates/boelen-frontend",
+    "crates/boelen-types",
+    "crates/boelen-ir",
+    "crates/boelen-codegen-c",
+    "crates/boelen-rt",
+    "crates/boelen-http",
+    "crates/boelen-pybridge",
+    "crates/boelen-jit",
+    "crates/boelen-pkg",
+    "crates/boelen-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+toml = "0.8"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Memory",
+] }
+
+boelen-platform = { path = "crates/boelen-platform" }
+boelen-manifest = { path = "crates/boelen-manifest" }
+boelen-frontend = { path = "crates/boelen-frontend" }
+boelen-types = { path = "crates/boelen-types" }
+boelen-ir = { path = "crates/boelen-ir" }
+boelen-codegen-c = { path = "crates/boelen-codegen-c" }
+boelen-rt = { path = "crates/boelen-rt" }
+boelen-http = { path = "crates/boelen-http" }
+boelen-pybridge = { path = "crates/boelen-pybridge" }
+boelen-jit = { path = "crates/boelen-jit" }
+boelen-pkg = { path = "crates/boelen-pkg" }

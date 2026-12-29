@@ -1,0 +1,10 @@
+[package]
+name = "boelen-pybridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+boelen-manifest.workspace = true
+boelen-platform.workspace = true
+boelen-rt.workspace = true

@@ -1,0 +1,9 @@
+[package]
+name = "boelen-http"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+boelen-pybridge.workspace = true
+boelen-rt.workspace = true

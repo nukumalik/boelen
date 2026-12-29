@@ -1,0 +1,27 @@
+# Build & compiler artifacts
+/target/
+/dist/
+*.exe
+*.dll
+*.so
+*.dylib
+*.a
+*.lib
+*.pdb
+
+# Boelen local state & crash replays
+/.boelen/
+*.bcrash
+*.bsmap
+
+# Python / uv caches
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

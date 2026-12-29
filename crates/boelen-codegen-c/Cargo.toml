@@ -1,0 +1,8 @@
+[package]
+name = "boelen-codegen-c"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+boelen-ir.workspace = true

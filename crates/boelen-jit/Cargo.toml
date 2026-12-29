@@ -1,0 +1,9 @@
+[package]
+name = "boelen-jit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+boelen-ir.workspace = true
+boelen-rt.workspace = true

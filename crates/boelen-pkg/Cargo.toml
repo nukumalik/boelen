@@ -1,0 +1,9 @@
+[package]
+name = "boelen-pkg"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+boelen-manifest.workspace = true
+boelen-platform.workspace = true
