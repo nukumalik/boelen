@@ -2,6 +2,7 @@
 //!
 //! Priority order: `zig cc` -> `clang` -> `gcc` -> `cl.exe`.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -83,6 +84,80 @@ fn safe_compiler_path(path: &Path, is_msvc: bool) -> PathBuf {
     }
 }
 
+fn query_target_triple(bin: &Path) -> Option<String> {
+    let output = Command::new(bin).arg("-dumpmachine").output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let triple = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if triple.is_empty() {
+        None
+    } else {
+        Some(triple)
+    }
+}
+
+fn needs_libm(target_triple: Option<&str>, is_windows: bool) -> bool {
+    match target_triple {
+        Some(triple) => {
+            let lower = triple.to_ascii_lowercase();
+            !(lower.contains("windows-msvc") || lower.contains("-msvc"))
+        }
+        None => !is_windows,
+    }
+}
+
+fn build_compile_args(
+    kind: CCompilerKind,
+    c_file: &Path,
+    include_dir: &Path,
+    output_bin: &Path,
+    release: bool,
+    link_libm: bool,
+) -> Vec<OsString> {
+    let mut args = Vec::new();
+    match kind {
+        CCompilerKind::ZigCc => {
+            args.push(OsString::from("cc"));
+            args.push(OsString::from("-std=c11"));
+            args.push(OsString::from("-Wall"));
+            args.push(OsString::from("-Wextra"));
+            args.push(OsString::from("-DBOELEN_RT_STANDALONE"));
+            args.push(OsString::from(if release { "-O3" } else { "-O0" }));
+            args.push(OsString::from("-I"));
+            args.push(include_dir.as_os_str().to_os_string());
+            args.push(c_file.as_os_str().to_os_string());
+            args.push(OsString::from("-o"));
+            args.push(output_bin.as_os_str().to_os_string());
+        }
+        CCompilerKind::Clang | CCompilerKind::Gcc => {
+            args.push(OsString::from("-std=c11"));
+            args.push(OsString::from("-Wall"));
+            args.push(OsString::from("-Wextra"));
+            args.push(OsString::from("-DBOELEN_RT_STANDALONE"));
+            args.push(OsString::from(if release { "-O3" } else { "-O0" }));
+            args.push(OsString::from("-I"));
+            args.push(include_dir.as_os_str().to_os_string());
+            args.push(c_file.as_os_str().to_os_string());
+            if link_libm {
+                args.push(OsString::from("-lm"));
+            }
+            args.push(OsString::from("-o"));
+            args.push(output_bin.as_os_str().to_os_string());
+        }
+        CCompilerKind::Msvc => {
+            args.push(OsString::from("/std:c11"));
+            args.push(OsString::from("/W4"));
+            args.push(OsString::from("/DBOELEN_RT_STANDALONE"));
+            args.push(OsString::from(if release { "/O2" } else { "/Od" }));
+            args.push(OsString::from(format!("/I{}", include_dir.display())));
+            args.push(c_file.as_os_str().to_os_string());
+            args.push(OsString::from(format!("/Fe:{}", output_bin.display())));
+        }
+    }
+    args
+}
+
 /// Compile a generated C11 file into a native executable.
 pub fn compile_c_to_binary(
     compiler: &CCompiler,
@@ -95,44 +170,23 @@ pub fn compile_c_to_binary(
     let c_file = safe_compiler_path(c_file, is_msvc);
     let include_dir = safe_compiler_path(include_dir, is_msvc);
     let output_bin = safe_compiler_path(output_bin, is_msvc);
-    let mut cmd = Command::new(&compiler.bin);
-    match compiler.kind {
-        CCompilerKind::ZigCc => {
-            cmd.arg("cc")
-                .arg("-std=c11")
-                .arg("-Wall")
-                .arg("-Wextra")
-                .arg("-DBOELEN_RT_STANDALONE")
-                .arg(if release { "-O3" } else { "-O0" })
-                .arg("-I")
-                .arg(include_dir)
-                .arg(c_file)
-                .arg("-o")
-                .arg(output_bin);
-        }
+    let link_libm = match compiler.kind {
         CCompilerKind::Clang | CCompilerKind::Gcc => {
-            cmd.arg("-std=c11")
-                .arg("-Wall")
-                .arg("-Wextra")
-                .arg("-DBOELEN_RT_STANDALONE")
-                .arg(if release { "-O3" } else { "-O0" })
-                .arg("-I")
-                .arg(include_dir)
-                .arg(c_file)
-                .arg("-lm")
-                .arg("-o")
-                .arg(output_bin);
+            let triple = query_target_triple(&compiler.bin);
+            needs_libm(triple.as_deref(), cfg!(target_os = "windows"))
         }
-        CCompilerKind::Msvc => {
-            cmd.arg("/std:c11")
-                .arg("/W4")
-                .arg("/DBOELEN_RT_STANDALONE")
-                .arg(if release { "/O2" } else { "/Od" })
-                .arg(format!("/I{}", include_dir.display()))
-                .arg(c_file)
-                .arg(format!("/Fe:{}", output_bin.display()));
-        }
-    }
+        CCompilerKind::ZigCc | CCompilerKind::Msvc => false,
+    };
+    let args = build_compile_args(
+        compiler.kind,
+        &c_file,
+        &include_dir,
+        &output_bin,
+        release,
+        link_libm,
+    );
+    let mut cmd = Command::new(&compiler.bin);
+    cmd.args(args);
 
     let output = cmd.output()?;
     if !output.status.success() {
@@ -141,4 +195,45 @@ pub fn compile_c_to_binary(
         return Err(ToolchainError::CompileFailed(format!("{stdout}{stderr}")));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn needs_libm_respects_target_triple_and_fallback() {
+        assert!(!needs_libm(Some("x86_64-pc-windows-msvc"), false));
+        assert!(!needs_libm(Some("aarch64-pc-windows-msvc"), true));
+        assert!(!needs_libm(Some("X86_64-PC-WINDOWS-MSVC"), true));
+        assert!(needs_libm(Some("x86_64-w64-mingw32"), true));
+        assert!(needs_libm(Some("x86_64-pc-windows-gnu"), true));
+        assert!(needs_libm(Some("x86_64-unknown-linux-gnu"), false));
+        assert!(needs_libm(Some("arm64-apple-darwin"), false));
+        assert!(!needs_libm(None, true));
+        assert!(needs_libm(None, false));
+    }
+
+    #[test]
+    fn build_compile_args_toggles_libm_for_clang_and_gcc() {
+        let c_file = Path::new("calc_total.c");
+        let inc = Path::new("include");
+        let out = Path::new("calc_total.exe");
+
+        let clang_msvc = build_compile_args(CCompilerKind::Clang, c_file, inc, out, false, false);
+        assert!(!clang_msvc.iter().any(|a| a == "-lm"));
+
+        let clang_unix = build_compile_args(CCompilerKind::Clang, c_file, inc, out, true, true);
+        assert!(clang_unix.iter().any(|a| a == "-lm"));
+        assert!(clang_unix.iter().any(|a| a == "-O3"));
+
+        let gcc_mingw = build_compile_args(CCompilerKind::Gcc, c_file, inc, out, false, true);
+        assert!(gcc_mingw.iter().any(|a| a == "-lm"));
+
+        let zig = build_compile_args(CCompilerKind::ZigCc, c_file, inc, out, false, false);
+        assert!(!zig.iter().any(|a| a == "-lm"));
+
+        let msvc = build_compile_args(CCompilerKind::Msvc, c_file, inc, out, false, false);
+        assert!(!msvc.iter().any(|a| a == "-lm"));
+    }
 }
