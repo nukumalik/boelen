@@ -179,12 +179,11 @@ fn scan_expr(expr: &IrExpr) -> Option<String> {
         IrExpr::BinOp { left, right, .. } | IrExpr::Compare { left, right, .. } => {
             scan_expr(left).or_else(|| scan_expr(right))
         }
-        IrExpr::UnaryOp { operand, .. } | IrExpr::Field { object: operand, .. } => {
-            scan_expr(operand)
-        }
-        IrExpr::BoolOp { values, .. } | IrExpr::List(values) => {
-            values.iter().find_map(scan_expr)
-        }
+        IrExpr::UnaryOp { operand, .. }
+        | IrExpr::Field {
+            object: operand, ..
+        } => scan_expr(operand),
+        IrExpr::BoolOp { values, .. } | IrExpr::List(values) => values.iter().find_map(scan_expr),
         IrExpr::Index { object, index } => scan_expr(object).or_else(|| scan_expr(index)),
         IrExpr::Dict(entries) => entries
             .iter()

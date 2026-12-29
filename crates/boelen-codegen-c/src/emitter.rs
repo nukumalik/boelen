@@ -255,7 +255,10 @@ fn emit_stmt(
             let rhs = emit_expr(value, var_types, fn_rets);
             match op {
                 BinOp::Pow => {
-                    let _ = writeln!(out, "{pad}{ident} = pow((double)({ident}), (double)({rhs}));");
+                    let _ = writeln!(
+                        out,
+                        "{pad}{ident} = pow((double)({ident}), (double)({rhs}));"
+                    );
                 }
                 BinOp::FloorDiv => {
                     let _ = writeln!(

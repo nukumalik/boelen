@@ -63,9 +63,12 @@ pub fn run(perf: bool) -> Result<i32> {
     if perf {
         let sample = [HeatMapEntry {
             symbol: "app.ml.analyze_trend".to_string(),
-            total_ms: 14,
-            crossings: 1,
+            total_ms: 0,
+            crossings: 0,
         }];
+        println!(
+            "(no live telemetry file found; showing placeholder — run `boelen dev` to collect real timings)"
+        );
         print!("{}", format_heat_map(&sample));
         return Ok(0);
     }
@@ -78,7 +81,7 @@ pub fn run(perf: bool) -> Result<i32> {
         ("clang", &["--version"]),
         ("gcc", &["--version"]),
         ("zig", &["version"]),
-        ("cl", &[]),
+        ("cl", &["/?"]),
     ]);
 
     let checks = [
@@ -141,7 +144,7 @@ pub fn run(perf: bool) -> Result<i32> {
         println!("Status: ready");
         Ok(0)
     } else {
-        println!("Status: missing required tools (see docs/dev-setup.md)");
+        println!("Status: missing required tools (see docs/how-to/dev-setup.md)");
         Ok(1)
     }
 }

@@ -37,7 +37,9 @@ fn scan_stmts(stmts: &[IrStmt]) -> Option<FallbackReason> {
             IrStmtKind::Try { .. } => return Some(FallbackReason::UnsupportedStmt("try/except")),
             IrStmtKind::With { .. } => return Some(FallbackReason::UnsupportedStmt("with")),
             IrStmtKind::If { .. } => return Some(FallbackReason::UnsupportedStmt("if")),
-            IrStmtKind::ForRange { .. } => return Some(FallbackReason::UnsupportedStmt("for-range")),
+            IrStmtKind::ForRange { .. } => {
+                return Some(FallbackReason::UnsupportedStmt("for-range"));
+            }
             IrStmtKind::ForEach { .. } => return Some(FallbackReason::UnsupportedStmt("for-each")),
             IrStmtKind::While { .. } => return Some(FallbackReason::UnsupportedStmt("while")),
             IrStmtKind::Match { .. } => return Some(FallbackReason::UnsupportedStmt("match")),

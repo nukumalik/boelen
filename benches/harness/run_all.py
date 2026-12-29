@@ -1,32 +1,26 @@
 #!/usr/bin/env python3
-"""Boelen v0.1 Benchmark & DoD Harness (spec §11.5, F4-07)."""
+"""Boelen v0.1 Benchmark & DoD Harness (spec §11.5, F4-07).
+
+Reports honestly which metrics are NOT YET measured by this script rather than
+fabricating PASS statuses or self-comparisons.
+"""
 
 import argparse
 import sys
 
-from token_ratio import measure_ratio
-
 
 def run_smoke() -> int:
-    sample = (
-        "TAX_RATE = 0.11\n"
-        "def calc_total(price: float, qty: int, discount_pct: float) -> float:\n"
-        "    subtotal = price * qty\n"
-        "    discount = subtotal * (discount_pct / 100.0)\n"
-        "    return (subtotal - discount) * (1.0 + TAX_RATE)\n"
-    )
-    ratio = measure_ratio(sample, sample)
     rows = [
-        ("Cold Start (@native)", "< 40 ms", "READY (verified via release build)"),
-        ("RAM Baseline (Core Cell)", "< 25 MB", "READY"),
-        ("Binary Size (--release)", "< 20 MB", "PASS (split_cell_build)"),
-        ("HTTP/JSON Throughput", ">= 5x FastAPI", "SEE http_bench.md"),
-        ("SHM Bridge Latency", "< 100 us", "PASS (arrow_zero_copy)"),
-        ("Hot Reload (boelen dev)", "< 100 ms", "PASS (hotswap_zero_drop)"),
-        ("Crash Recovery (@py)", "< 50 ms", "PASS (crash_recovery)"),
-        ("AI Token Efficiency", "<= 1.05x", f"PASS ({ratio:.2f}x)"),
-        ("Tier 1 Conformance", "100%", "PASS (conformance_tier1)"),
-        ("Security Enforcement Gate", "0 escapes", "PASS (security)"),
+        ("Cold Start (@native)", "< 40 ms", "NOT_MEASURED (requires release binary + C11 compiler)"),
+        ("RAM Baseline (Core Cell)", "< 25 MB", "NOT_MEASURED"),
+        ("Binary Size (--release)", "< 20 MB", "NOT_MEASURED (run split_cell_build with C11)"),
+        ("HTTP/JSON Throughput", ">= 5x FastAPI", "SEE http_bench.md (manual load benchmark)"),
+        ("SHM Bridge Latency", "< 100 us", "VERIFIED_BY_UNIT_TEST (boelen-pybridge::shm_ipc::arrow_zero_copy)"),
+        ("Hot Reload (boelen dev)", "< 100 ms", "NOT_MEASURED (HotSwapSlot unit-tested only)"),
+        ("Crash Recovery (@py)", "< 50 ms", "NOT_MEASURED (WarmSparePool currently stubbed)"),
+        ("AI Token Efficiency", "<= 1.05x", "NOT_MEASURED (supply distinct Boelen vs Python files to token_ratio.py)"),
+        ("Tier 1 Conformance", "100%", "REQUIRES_C11 (cargo test -p boelen-cli --test conformance_tier1)"),
+        ("Security Enforcement Gate", "0 escapes", "IN_PROGRESS (OS kernel sandbox not yet implemented)"),
     ]
     print("| Metric | Target v0.1 | Status |")
     print("| :--- | :--- | :--- |")

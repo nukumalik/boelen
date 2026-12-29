@@ -112,7 +112,10 @@ mod tests {
             h.join().unwrap();
         }
         let count = allowed.load(Ordering::Relaxed);
-        assert!(count <= 5, "expected <= 5 allowed in one window, got {count}");
+        assert!(
+            count <= 5,
+            "expected <= 5 allowed in one window, got {count}"
+        );
         assert!(count >= 1);
     }
 }

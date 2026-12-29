@@ -7,14 +7,18 @@ use anyhow::{Context, Result};
 use boelen_http::{AppState, build_router};
 use boelen_rt::TypeProfiler;
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 
 /// Lightweight mtime-based file watcher (`std::fs`, zero external OS crate deps).
+/// Ignores broken symlinks or unreadable entries rather than aborting the whole scan.
 pub fn latest_mtime(dir: &Path) -> Option<SystemTime> {
     let mut latest: Option<SystemTime> = None;
     let entries = fs::read_dir(dir).ok()?;
     for entry in entries.flatten() {
         let path = entry.path();
-        let meta = entry.metadata().ok()?;
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
         let t = if meta.is_dir() {
             latest_mtime(&path)
         } else {
@@ -54,18 +58,27 @@ pub async fn run_dev_server(
         lock_path.display()
     );
 
+    let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+
     // Background mtime watcher checking `app/` for incremental fast rebuilds.
     let watch_dir = project_dir.join("app");
     let watcher_proj = project_dir.clone();
-    let _watcher = tokio::spawn(async move {
+    let mut watcher_rx = shutdown_rx.clone();
+    let watcher = tokio::spawn(async move {
         let mut last = latest_mtime(&watch_dir);
         loop {
-            tokio::time::sleep(Duration::from_millis(500)).await;
-            let current = latest_mtime(&watch_dir);
-            if current != last {
-                last = current;
-                println!("change detected in app/, running incremental fast C11 rebuild...");
-                let _ = crate::commands::build::compile_project(&watcher_proj, false);
+            tokio::select! {
+                _ = watcher_rx.changed() => break,
+                _ = tokio::time::sleep(Duration::from_millis(500)) => {
+                    let current = latest_mtime(&watch_dir);
+                    if current != last {
+                        last = current;
+                        println!("change detected in app/, running incremental fast C11 rebuild...");
+                        if let Err(err) = crate::commands::build::compile_project(&watcher_proj, false) {
+                            eprintln!("dev rebuild error: {err:#}");
+                        }
+                    }
+                }
             }
         }
     });
@@ -73,15 +86,45 @@ pub async fn run_dev_server(
     // Background Type Profiler flusher.
     let flusher_profiler = profiler.clone();
     let flusher_lock = lock_path.clone();
-    let _flusher = tokio::spawn(async move {
+    let mut flusher_rx = shutdown_rx.clone();
+    let flusher = tokio::spawn(async move {
         loop {
-            tokio::time::sleep(Duration::from_millis(250)).await;
-            let _ = flusher_profiler.flush_to_file(&flusher_lock);
+            tokio::select! {
+                _ = flusher_rx.changed() => break,
+                _ = tokio::time::sleep(Duration::from_millis(250)) => {
+                    if let Err(err) = flusher_profiler.flush_to_file(&flusher_lock) {
+                        eprintln!("type profiler flush error: {err}");
+                    }
+                }
+            }
         }
     });
 
-    let _ = max_requests;
-    axum::serve(listener, app).await?;
+    if let Some(limit) = max_requests {
+        // Bounded mode for automated smoke tests: wait until `limit` observations or shutdown.
+        let deadline = tokio::time::sleep(Duration::from_secs(30));
+        tokio::pin!(deadline);
+        let serve = axum::serve(listener, app);
+        tokio::select! {
+            res = serve => { res?; }
+            _ = &mut deadline => {}
+            _ = async {
+                while profiler.snapshot().types.len() < limit {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            } => {}
+        }
+    } else {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(async move {
+                let _ = shutdown_rx.changed().await;
+            })
+            .await?;
+    }
+
+    let _ = shutdown_tx.send(true);
+    let _ = watcher.await;
+    let _ = flusher.await;
     Ok(())
 }
 
@@ -90,4 +133,18 @@ pub fn run(host: &str, port: u16) -> Result<()> {
     let cwd = std::env::current_dir()?;
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(run_dev_server(cwd, addr, None))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn latest_mtime_handles_valid_dir_and_missing_dir() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        assert!(latest_mtime(&tmp.path().join("missing")).is_none());
+        let file = tmp.path().join("main.py");
+        fs::write(&file, "x = 1\n").expect("write");
+        assert!(latest_mtime(tmp.path()).is_some());
+    }
 }

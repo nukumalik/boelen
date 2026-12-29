@@ -113,9 +113,8 @@ impl AsgiBridge {
         if buf.len() > limit {
             return Err(AsgiError::ResponseTooLarge(limit));
         }
-        String::from_utf8(buf).map_err(|e| {
-            AsgiError::Spawn(std::io::Error::new(std::io::ErrorKind::InvalidData, e))
-        })
+        String::from_utf8(buf)
+            .map_err(|e| AsgiError::Spawn(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))
     }
 
     /// Dispatch one HTTP request to the Python ASGI/WSGI worker with bounded response reading.

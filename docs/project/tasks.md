@@ -55,10 +55,11 @@ This document breaks [plan.md](./plan.md) into atomic tasks ready to be executed
 
 ## Phase 1 — Core Language, Smart Type Lowering & AOT C11 Compiler
 
-- [x] **F1-01** `[M]` Integrate `ruff_python_parser` in `boelen-frontend` and define `BoelenAst` + span tracking (file, line, col).
+- [ ] **F1-01** `[M]` Integrate `rustpython-parser` (spec originally proposed `ruff_python_parser`) in `boelen-frontend` and define `BoelenAst` + span tracking (file, line, col).
   - **Depends:** F0-03
   - **Target:** `crates/boelen-frontend/src/{lib.rs,ast.rs,parser.rs}`
   - **AC:** Parses Tier 1 Pythonic modules, including function type annotations, `@dataclass`, `@native`/`@py` decorators, `match`, comprehensions, and `f-string`.
+  - **Status:** Prototype implemented with `rustpython-parser = "0.4"`; some constructs (multi-target assign, `orelse`, format specs) still need full coverage.
   - **Verify:** `cargo test -p boelen-frontend`
 
 - [x] **F1-02** `[S]` Implement `UPPER_SNAKE_CASE` = deeply immutable `const` vs `let` rules + Tier 3 detection (`eval`/`exec`/`compile` in `@native`).
@@ -109,10 +110,11 @@ This document breaks [plan.md](./plan.md) into atomic tasks ready to be executed
   - **AC:** `boelen init hello && cd hello && boelen build --release` produces a runnable native binary on all 3 OSes.
   - **Verify:** Integration test `cargo test -p boelen-cli -- init_and_build`
 
-- [x] **F1-10** `[M]` Create the **Tier 1 Conformance Test Suite** (`tests/conformance/tier1/`), including spec §6 `calc_total`, `UPPERCASE const`, `Unified Shape Struct`, and `match`/`try`/`with`/`f-string`.
+- [ ] **F1-10** `[M]` Create the **Tier 1 Conformance Test Suite** (`tests/conformance/tier1/`), including spec §6 `calc_total`, `UPPERCASE const`, `Unified Shape Struct`, and `match`/`try`/`with`/`f-string`.
   - **Depends:** F1-09
   - **Target:** `tests/conformance/tier1/*`
   - **AC:** 100% of test cases pass with output identical to CPython.
+  - **Status:** Partial — 3 fixtures exist (`try_with.py` currently covers `try`/`finally` only, without `except` or `with`). Requires C11 compiler to execute.
   - **Verify:** `cargo test --test conformance_tier1`
 
 ---
@@ -205,28 +207,32 @@ This document breaks [plan.md](./plan.md) into atomic tasks ready to be executed
 
 ## Phase 4 — Dual-Gear Cranelift JIT, Hot-Swap, Security Lock & Split-Cell Release
 
-- [x] **F4-01** `[L]` Implement **`boelen-jit`** powered by Cranelift (`cranelift-jit` / `cranelift-module`) for in-memory `Boelen IR` compilation (auto-fallback to C11 for unsupported features).
+- [ ] **F4-01** `[L]` Implement **`boelen-jit`** powered by Cranelift (`cranelift-jit` / `cranelift-module`) for in-memory `Boelen IR` compilation (auto-fallback to C11 for unsupported features).
   - **Depends:** F1-06, F2-01
   - **Target:** `crates/boelen-jit/src/{lib.rs,compiler.rs,fallback.rs}`
   - **AC:** Recompiling a small function module in memory finishes in `< 50 ms` without invoking `clang`/`cl.exe`.
+  - **Status:** Prototype — currently an IR numeric evaluator (`eval_f64`) with strict fallback rejection for unsupported constructs; Cranelift backend not yet integrated.
   - **Verify:** `cargo test -p boelen-jit`
 
-- [x] **F4-02** `[M]` Implement **3-Zone Hot-Swap** (`ArcSwap` + *Zero-Drop Draining* + selective `@py` reload) & **Dual-Track Shadow-Compile** in `boelen dev`.
+- [ ] **F4-02** `[M]` Implement **3-Zone Hot-Swap** (`ArcSwap` + *Zero-Drop Draining* + selective `@py` reload) & **Dual-Track Shadow-Compile** in `boelen dev`.
   - **Depends:** F4-01, F2-06, F3-03
   - **Target:** `crates/boelen-cli/src/commands/dev.rs`, `crates/boelen-http/src/hotswap.rs`
   - **AC:** Editing a handler hot-reloads in `< 100 ms` without dropping in-flight requests (0× HTTP 502) and without restarting `@py` workers.
+  - **Status:** Partial — `HotSwapSlot` is implemented and unit-tested, but not yet wired into `boelen dev` / `router.rs`.
   - **Verify:** `cargo test -p boelen-cli -- hotswap_zero_drop`
 
-- [x] **F4-03** `[M]` Implement **Time-Travel Epoch Replay**: persist `.boelen/crashes/<id>.bcrash` (auto-redacting `Secret` fields) and add `boelen replay <id>`.
+- [ ] **F4-03** `[M]` Implement **Time-Travel Epoch Replay**: persist `.boelen/crashes/<id>.bcrash` (auto-redacting `Secret` fields) and add `boelen replay <id>`.
   - **Depends:** F2-01, F3-06
   - **Target:** `crates/boelen-rt/src/replay.rs`, `crates/boelen-cli/src/commands/replay.rs`
   - **AC:** Crashes in dev mode write redacted `.bcrash` files and `boelen replay <id>` reproduces the error deterministically.
+  - **Status:** Partial — `.bcrash` save/load/redaction/validation implemented and `boelen replay <id>` prints snapshot metadata; automatic crash capture and execution replay not yet wired.
   - **Verify:** `cargo test -p boelen-cli -- epoch_replay`
 
-- [x] **F4-04** `[L]` Implement **Capability Lock Enforcement** (`mode = "enforce"`) in `boelen-platform` (Linux `seccomp`/Landlock, macOS Seatbelt, Windows Job Objects/Restricted Token) + `Observe-in-Dev` updater.
+- [ ] **F4-04** `[L]` Implement **Capability Lock Enforcement** (`mode = "enforce"`) in `boelen-platform` (Linux `seccomp`/Landlock, macOS Seatbelt, Windows Job Objects/Restricted Token) + `Observe-in-Dev` updater.
   - **Depends:** F0-05, F0-06, F3-02
   - **Target:** `crates/boelen-platform/src/sandbox/{linux.rs,macos.rs,windows.rs}`, `crates/boelen-pybridge/src/sandbox_apply.rs`
   - **AC:** `tests/security/` verifies illegal `eval`, outbound network, and filesystem writes are blocked under `enforce` mode.
+  - **Status:** In-process policy checks and fail-closed `boelen build` gate implemented; platform reports `SandboxCapability::None` until kernel-level enforcement is wired at worker spawn.
   - **Verify:** `cargo test --test security`
 
 - [x] **F4-05** `[L]` Implement **Split-Cell Deployment & Deep Graph Shaking** in `boelen build --release` (`Core Cell` `@native` + optional `Compute Cell` `@py` over SHM/Unix Socket/internal loopback TCP).
@@ -235,14 +241,16 @@ This document breaks [plan.md](./plan.md) into atomic tasks ready to be executed
   - **AC:** Apps using heavy packages automatically emit separated `dist/core` (`< 20 MB`) and `dist/compute` artifacts without source changes.
   - **Verify:** `cargo test -p boelen-cli -- split_cell_build`
 
-- [x] **F4-06** `[S]` Implement **`boelen doctor --perf`** (Migration Heat Map — showing the top 3–5 hottest Tier 2 functions).
+- [ ] **F4-06** `[S]` Implement **`boelen doctor --perf`** (Migration Heat Map — showing the top 3–5 hottest Tier 2 functions).
   - **Depends:** F2-06, F3-04
   - **Target:** `crates/boelen-cli/src/commands/doctor.rs`
   - **AC:** Ranks `@py` functions by total execution time and crossing count.
+  - **Status:** Formatter unit-tested; live telemetry collection not yet wired (prints labeled placeholder).
   - **Verify:** `cargo test -p boelen-cli -- doctor_perf`
 
-- [x] **F4-07** `[M]` Implement **Benchmark & DoD Harness** (`benches/harness/`): cold start, idle RSS, binary size, HTTP/JSON throughput vs FastAPI, SHM latency, hot reload, crash recovery, and `cl100k_base` token ratio.
+- [ ] **F4-07** `[M]` Implement **Benchmark & DoD Harness** (`benches/harness/`): cold start, idle RSS, binary size, HTTP/JSON throughput vs FastAPI, SHM latency, hot reload, crash recovery, and `cl100k_base` token ratio.
   - **Depends:** F4-02, F4-04, F4-05
   - **Target:** `benches/harness/{run_all.py,token_ratio.py,http_bench.md}`
   - **AC:** Emits an automated pass/fail report table compared against all 10 targets in [spec.md §11.5](./spec.md).
+  - **Status:** Smoke report updated to report `NOT_MEASURED` honestly; automated end-to-end benchmarks and `cl100k_base` tokenizer pending.
   - **Verify:** `python benches/harness/run_all.py --smoke`

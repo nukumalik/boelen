@@ -202,7 +202,10 @@ mod tests {
             "nul",
             "",
         ] {
-            assert!(store.put_bytes(bad, b"x").is_err(), "expected err for {bad}");
+            assert!(
+                store.put_bytes(bad, b"x").is_err(),
+                "expected err for {bad}"
+            );
         }
         assert!(store.link_into("../bad", "a.pyi", tmp.path()).is_err());
     }

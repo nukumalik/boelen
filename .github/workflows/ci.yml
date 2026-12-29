@@ -27,6 +27,26 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      - name: Verify C11 compiler (clang / gcc / MSVC)
+        shell: bash
+        run: |
+          if command -v clang >/dev/null 2>&1; then
+            clang --version
+          elif command -v gcc >/dev/null 2>&1; then
+            gcc --version
+          elif command -v zig >/dev/null 2>&1; then
+            zig version
+          elif [[ "${RUNNER_OS}" == "Linux" ]]; then
+            sudo apt-get update && sudo apt-get install -y clang
+            clang --version
+          elif [[ "${RUNNER_OS}" == "Windows" ]]; then
+            choco install -y llvm
+            echo "C:/Program Files/LLVM/bin" >> "$GITHUB_PATH"
+          else
+            echo "No C11 compiler available on ${RUNNER_OS}" >&2
+            exit 1
+          fi
+
       - name: Cache cargo dependencies
         uses: Swatinem/rust-cache@v2
 

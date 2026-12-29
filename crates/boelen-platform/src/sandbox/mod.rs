@@ -72,9 +72,10 @@ pub trait SandboxPolicy: Send + Sync {
             )),
             SandboxAction::FsRead(path)
                 if !config.fs_read.is_empty()
-                    && !config.fs_read.iter().any(|allowed| {
-                        allowed == "*" || path.starts_with(allowed)
-                    }) =>
+                    && !config
+                        .fs_read
+                        .iter()
+                        .any(|allowed| allowed == "*" || path.starts_with(allowed)) =>
             {
                 Err(format!(
                     "sandbox[enforce]: filesystem read from `{path}` blocked"
