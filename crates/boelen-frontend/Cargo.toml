@@ -6,3 +6,5 @@ license.workspace = true
 
 [dependencies]
 boelen-manifest.workspace = true
+rustpython-parser.workspace = true
+thiserror.workspace = true

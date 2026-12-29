@@ -44,3 +44,4 @@ boelen-http = { path = "crates/boelen-http" }
 boelen-pybridge = { path = "crates/boelen-pybridge" }
 boelen-jit = { path = "crates/boelen-jit" }
 boelen-pkg = { path = "crates/boelen-pkg" }
+rustpython-parser = "0.4"

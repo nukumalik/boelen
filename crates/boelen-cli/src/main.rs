@@ -16,7 +16,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// Initialize a new Boelen project (Phase 1)
+    /// Initialize a new Boelen project
     Init {
         /// Project directory name
         name: String,
@@ -34,7 +34,7 @@ enum Commands {
         #[arg(long)]
         perf: bool,
     },
-    /// Compile the project into a native release binary (Phase 1 & 4)
+    /// Compile the project into a native release binary
     Build {
         /// Build with release optimizations
         #[arg(long)]
@@ -57,10 +57,7 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Commands::Init { name } => {
-            println!("boelen init `{name}` is scheduled for Phase 1.");
-            Ok(())
-        }
+        Commands::Init { name } => commands::init::run(&name),
         Commands::Dev => {
             println!("boelen dev is scheduled for Phase 2.");
             Ok(())
@@ -69,10 +66,7 @@ fn main() -> Result<()> {
             println!("boelen add `{package}` is scheduled for Phase 3.");
             Ok(())
         }
-        Commands::Build { release } => {
-            println!("boelen build (release={release}) is scheduled for Phase 1.");
-            Ok(())
-        }
+        Commands::Build { release } => commands::build::run(release),
         Commands::Replay { id } => {
             println!("boelen replay `{id}` is scheduled for Phase 4.");
             Ok(())

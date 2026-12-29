@@ -55,61 +55,61 @@ This document breaks [plan.md](./plan.md) into atomic tasks ready to be executed
 
 ## Phase 1 — Core Language, Smart Type Lowering & AOT C11 Compiler
 
-- [ ] **F1-01** `[M]` Integrate `ruff_python_parser` in `boelen-frontend` and define `BoelenAst` + span tracking (file, line, col).
+- [x] **F1-01** `[M]` Integrate `ruff_python_parser` in `boelen-frontend` and define `BoelenAst` + span tracking (file, line, col).
   - **Depends:** F0-03
   - **Target:** `crates/boelen-frontend/src/{lib.rs,ast.rs,parser.rs}`
   - **AC:** Parses Tier 1 Pythonic modules, including function type annotations, `@dataclass`, `@native`/`@py` decorators, `match`, comprehensions, and `f-string`.
   - **Verify:** `cargo test -p boelen-frontend`
 
-- [ ] **F1-02** `[S]` Implement `UPPER_SNAKE_CASE` = deeply immutable `const` vs `let` rules + Tier 3 detection (`eval`/`exec`/`compile` in `@native`).
+- [x] **F1-02** `[S]` Implement `UPPER_SNAKE_CASE` = deeply immutable `const` vs `let` rules + Tier 3 detection (`eval`/`exec`/`compile` in `@native`).
   - **Depends:** F1-01
   - **Target:** `crates/boelen-frontend/src/{rules.rs,diagnostics.rs}`
   - **AC:** Reassigning or mutating `UPPERCASE` contents is rejected with compact (AI-ready) diagnostics.
   - **Verify:** `cargo test -p boelen-frontend -- rules`
 
-- [ ] **F1-03** `[M]` Implement `boelen-types`: *boundary-only typing*, local inference, *auto-mutability*, and **Smart Type Lowering** (`int`, `float`, `bool`, `str`, `bytes`, `list[T]`, `T | None`, `dataclass`).
+- [x] **F1-03** `[M]` Implement `boelen-types`: *boundary-only typing*, local inference, *auto-mutability*, and **Smart Type Lowering** (`int`, `float`, `bool`, `str`, `bytes`, `list[T]`, `T | None`, `dataclass`).
   - **Depends:** F1-02
   - **Target:** `crates/boelen-types/src/{lib.rs,infer.rs,lowering.rs,env.rs}`
   - **AC:** Functions like `calc_total` from spec §6 are fully inferred with zero local variable annotations.
   - **Verify:** `cargo test -p boelen-types`
 
-- [ ] **F1-04** `[M]` Implement **Unified Shape Struct** for `dict` with literal keys and auto-fallback to `HashMap<Str, T>`.
+- [x] **F1-04** `[M]` Implement **Unified Shape Struct** for `dict` with literal keys and auto-fallback to `HashMap<Str, T>`.
   - **Depends:** F1-03
   - **Target:** `crates/boelen-types/src/dict_shape.rs`
   - **AC:** Fixed literal-key `dict` → `AutoStruct` (`Option<T>` if conditional); any dynamic key access/`del` → `HashMap`.
   - **Verify:** `cargo test -p boelen-types -- dict_shape`
 
-- [ ] **F1-05** `[M]` Implement basic **Range Analysis** for `int` and overflow-check elimination on safe loops.
+- [x] **F1-05** `[M]` Implement basic **Range Analysis** for `int` and overflow-check elimination on safe loops.
   - **Depends:** F1-03
   - **Target:** `crates/boelen-types/src/range.rs`
   - **AC:** `for i in range(0, n)` loops with provably safe bounds are marked `overflow_check = false`.
   - **Verify:** `cargo test -p boelen-types -- range`
 
-- [ ] **F1-06** `[M]` Define `BoelenIr` (lightweight SSA/CFG) and lower `BoelenAst` + type info → `BoelenIr` in `boelen-ir`.
+- [x] **F1-06** `[M]` Define `BoelenIr` (lightweight SSA/CFG) and lower `BoelenAst` + type info → `BoelenIr` in `boelen-ir`.
   - **Depends:** F1-04, F1-05
   - **Target:** `crates/boelen-ir/src/{lib.rs,ir.rs,lower.rs,printer.rs}`
   - **AC:** Prints deterministic snapshot-testable IR for all Tier 1 control-flow constructs.
   - **Verify:** `cargo test -p boelen-ir`
 
-- [ ] **F1-07** `[M]` Implement C11 ABI header `runtime/boelen_rt.h` and minimal `libboelen_rt.a` core (refcounted string/bytes, `Vec<T>`, `HashMap`, `Result`/`Option`, `BigInt` overflow hook).
+- [x] **F1-07** `[M]` Implement C11 ABI header `runtime/boelen_rt.h` and minimal `libboelen_rt.a` core (refcounted string/bytes, `Vec<T>`, `HashMap`, `Result`/`Option`, `BigInt` overflow hook).
   - **Depends:** F0-05
   - **Target:** `runtime/boelen_rt.h`, `crates/boelen-rt/src/{lib.rs,ffi.rs,types.rs,bigint.rs}`
   - **AC:** `boelen-rt` builds a `staticlib` (`libboelen_rt.a` / `boelen_rt.lib`) on all 3 OSes.
   - **Verify:** `cargo build -p boelen-rt --release`
 
-- [ ] **F1-08** `[L]` Implement **C11 Codegen (`boelen-codegen-c`)** + `#line` directives + compact `.bsmap` source map generator.
+- [x] **F1-08** `[L]` Implement **C11 Codegen (`boelen-codegen-c`)** + `#line` directives + compact `.bsmap` source map generator.
   - **Depends:** F1-06, F1-07
   - **Target:** `crates/boelen-codegen-c/src/{lib.rs,emitter.rs,bsmap.rs,toolchain.rs}`
   - **AC:** Emits valid, warning-free C11 (`-Wall -Wextra` / `/W4`), compiles & links automatically via `cc` (plus `zig cc` detection).
   - **Verify:** `cargo test -p boelen-codegen-c`
 
-- [ ] **F1-09** `[M]` Wire up `boelen init <name>` and `boelen build --release` (Core Cell, `cli-surface`) in `boelen-cli`.
+- [x] **F1-09** `[M]` Wire up `boelen init <name>` and `boelen build --release` (Core Cell, `cli-surface`) in `boelen-cli`.
   - **Depends:** F0-07, F1-08
   - **Target:** `crates/boelen-cli/src/commands/{init.rs,build.rs}`
   - **AC:** `boelen init hello && cd hello && boelen build --release` produces a runnable native binary on all 3 OSes.
   - **Verify:** Integration test `cargo test -p boelen-cli -- init_and_build`
 
-- [ ] **F1-10** `[M]` Create the **Tier 1 Conformance Test Suite** (`tests/conformance/tier1/`), including spec §6 `calc_total`, `UPPERCASE const`, `Unified Shape Struct`, and `match`/`try`/`with`/`f-string`.
+- [x] **F1-10** `[M]` Create the **Tier 1 Conformance Test Suite** (`tests/conformance/tier1/`), including spec §6 `calc_total`, `UPPERCASE const`, `Unified Shape Struct`, and `match`/`try`/`with`/`f-string`.
   - **Depends:** F1-09
   - **Target:** `tests/conformance/tier1/*`
   - **AC:** 100% of test cases pass with output identical to CPython.
