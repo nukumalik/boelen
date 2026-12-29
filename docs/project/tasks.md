@@ -17,7 +17,7 @@ This document breaks [plan.md](./plan.md) into atomic tasks ready to be executed
 
 - [x] **F0-02** `[S]` Set up local Windows toolchain prerequisites (`clang` or `zig`, and `uv`).
   - **Depends:** F0-01
-  - **Target:** Local environment (setup documented in `docs/dev-setup.md`)
+  - **Target:** Local environment (setup documented in [`docs/how-to/dev-setup.md`](../how-to/dev-setup.md))
   - **AC:** At least one C11 compiler (`clang`/`gcc`/`cl.exe`/`zig`) and `uv` are detected on `PATH`.
   - **Verify:** `uv --version` and `(clang --version; zig version)` succeed for at least one compiler.
 

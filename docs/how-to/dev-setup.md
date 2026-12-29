@@ -1,17 +1,15 @@
-# Local Toolchain Setup (Windows / Linux / macOS)
+# How to Set Up a Local Development Toolchain
 
-This document records the local toolchain prerequisites for developing **Boelen v0.1** (task `F0-02`).
+Configure the compilers, runtime tools, and package resolver needed to build and test **Boelen v0.1** on Windows, Linux, or macOS.
 
-## Core Prerequisites
+## Prerequisites
 
-1. **Rust** (`rustc` + `cargo`, latest stable — edition `2024`)
+1. **Rust** (`rustc` + `cargo`, edition `2024`)
 2. **Python** (CPython 3.11–3.15 for the `@py` sidecar and conformance tests)
 3. **At least one C11 compiler**: `clang`, `gcc`, `cl.exe`, or `zig` (`zig cc`)
 4. **`uv`** (PyPI package resolver for `boelen add`)
 
-## Development Machine Baseline (Windows)
-
-Verified locally on this workstation:
+## Verified Baseline (Windows Workstation)
 
 | Tool | Status | Detected Version |
 | :--- | :--- | :--- |
@@ -22,7 +20,7 @@ Verified locally on this workstation:
 | `zig` | Installed | `0.17.1` |
 | `gcc` (MinGW-W64 UCRT) | Installed | `16.2.0` |
 
-## Installation Commands (If Missing)
+## Install Missing Tools
 
 ### Windows (winget)
 

@@ -32,10 +32,16 @@ boelen/
 ├── Cargo.lock
 ├── .github/workflows/ci.yml    # Matrix: ubuntu-latest, macos-latest, windows-latest
 ├── docs/
-│   ├── spec.md
-│   ├── plan.md
-│   ├── tasks.md
-│   └── dev-setup.md
+│   ├── README.md
+│   ├── glossary.md
+│   ├── tutorials/
+│   ├── how-to/
+│   ├── reference/
+│   ├── explanation/
+│   └── project/
+│       ├── spec.md
+│       ├── plan.md
+│       └── tasks.md
 ├── crates/
 │   ├── boelen-platform/        # OsPlatform trait: ShmRegion, WorkerSupervisor, SandboxPolicy
 │   ├── boelen-manifest/        # Parser/serializer for boelen.toml, boelen.lock, .boelen/types.lock
