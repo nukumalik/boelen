@@ -5,5 +5,11 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+axum.workspace = true
+boelen-manifest.workspace = true
 boelen-pybridge.workspace = true
 boelen-rt.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true

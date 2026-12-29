@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+axum.workspace = true
 boelen-codegen-c.workspace = true
 boelen-frontend.workspace = true
 boelen-http.workspace = true
@@ -22,3 +23,4 @@ boelen-pybridge.workspace = true
 boelen-rt.workspace = true
 boelen-types.workspace = true
 clap.workspace = true
+tokio.workspace = true

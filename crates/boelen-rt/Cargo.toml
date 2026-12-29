@@ -8,4 +8,7 @@ license.workspace = true
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
+boelen-manifest.workspace = true
 boelen-platform.workspace = true
+static_assertions.workspace = true
+tokio.workspace = true

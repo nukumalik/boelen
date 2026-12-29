@@ -21,8 +21,15 @@ enum Commands {
         /// Project directory name
         name: String,
     },
-    /// Run the development server with hot reload (Phase 2 & 4)
-    Dev,
+    /// Run the development server with hot reload and Type Profiler
+    Dev {
+        /// Bind address
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        /// Bind port
+        #[arg(long, default_value_t = 8000)]
+        port: u16,
+    },
     /// Add a dependency via uv / native substitution (Phase 3)
     Add {
         /// Package name to add
@@ -58,10 +65,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         Commands::Init { name } => commands::init::run(&name),
-        Commands::Dev => {
-            println!("boelen dev is scheduled for Phase 2.");
-            Ok(())
-        }
+        Commands::Dev { host, port } => commands::dev::run(&host, port),
         Commands::Add { package } => {
             println!("boelen add `{package}` is scheduled for Phase 3.");
             Ok(())

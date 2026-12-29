@@ -119,37 +119,37 @@ This document breaks [plan.md](./plan.md) into atomic tasks ready to be executed
 
 ## Phase 2 — Native Runtime Core, `http-surface` & ASGI/WSGI Bridge
 
-- [ ] **F2-01** `[M]` Implement **Epoch-Scoped Region Memory (`EpochArena`)** O(1) bump allocator + 1-step reset + immutable snapshot auto-promotion.
+- [x] **F2-01** `[M]` Implement **Epoch-Scoped Region Memory (`EpochArena`)** O(1) bump allocator + 1-step reset + immutable snapshot auto-promotion.
   - **Depends:** F1-07
   - **Target:** `crates/boelen-rt/src/arena.rs`
   - **AC:** Stress test of 100,000 allocate/reset cycles with zero leaks (verified via allocation counter).
   - **Verify:** `cargo test -p boelen-rt -- arena`
 
-- [ ] **F2-02** `[S]` Implement `BoelenVal` (16-byte tagged enum) as a lightweight dynamic-type fallback at `@native` boundaries.
+- [x] **F2-02** `[S]` Implement `BoelenVal` (16-byte tagged enum) as a lightweight dynamic-type fallback at `@native` boundaries.
   - **Depends:** F1-07
   - **Target:** `crates/boelen-rt/src/value.rs`
   - **AC:** `std::mem::size_of::<BoelenVal>() == 16` enforced via `const_assert!`.
   - **Verify:** `cargo test -p boelen-rt -- value`
 
-- [ ] **F2-03** `[M]` Implement **Colorless Async Runtime** (`tokio` task spawner bound to `EpochId` + structured cancellation).
+- [x] **F2-03** `[M]` Implement **Colorless Async Runtime** (`tokio` task spawner bound to `EpochId` + structured cancellation).
   - **Depends:** F2-01
   - **Target:** `crates/boelen-rt/src/async_rt.rs`
   - **AC:** Cancelling a parent epoch automatically cancels all child tasks and resets the arena safely.
   - **Verify:** `cargo test -p boelen-rt -- async_rt`
 
-- [ ] **F2-04** `[M]` Implement `boelen-http` (`http-surface` powered by `axum`/`hyper` + `tokio`): `@app.get`/`@app.post` route registration, JSON auto-struct serializer, timeout & rate-limit middleware.
+- [x] **F2-04** `[M]` Implement `boelen-http` (`http-surface` powered by `axum`/`hyper` + `tokio`): `@app.get`/`@app.post` route registration, JSON auto-struct serializer, timeout & rate-limit middleware.
   - **Depends:** F2-03, F1-08
   - **Target:** `crates/boelen-http/src/{lib.rs,server.rs,router.rs,json.rs,middleware.rs}`
   - **AC:** The `/checkout` endpoint from spec §6 serves HTTP JSON and maps the response to an `AutoStruct`.
   - **Verify:** `cargo test -p boelen-http -- checkout_route`
 
-- [ ] **F2-05** `[L]` Implement **ASGI/WSGI Bridge Protocol** (Uvicorn-free) in `boelen-http` + worker `runtime/py_worker/asgi_host.py`.
+- [x] **F2-05** `[L]` Implement **ASGI/WSGI Bridge Protocol** (Uvicorn-free) in `boelen-http` + worker `runtime/py_worker/asgi_host.py`.
   - **Depends:** F2-04
   - **Target:** `crates/boelen-http/src/asgi.rs`, `runtime/py_worker/asgi_host.py`
   - **AC:** Simple FastAPI and Flask apps run behind Rust routing/middleware (`GET`/`POST` JSON & query params).
   - **Verify:** `cargo test -p boelen-http -- asgi_bridge`
 
-- [ ] **F2-06** `[M]` Implement `boelen dev` v1: file watcher, incremental fast C11 rebuild, and automatic **Type Profiler** writing `.boelen/types.lock` (`mode = "observe"`).
+- [x] **F2-06** `[M]` Implement `boelen dev` v1: file watcher, incremental fast C11 rebuild, and automatic **Type Profiler** writing `.boelen/types.lock` (`mode = "observe"`).
   - **Depends:** F2-04, F0-06
   - **Target:** `crates/boelen-cli/src/commands/dev.rs`, `crates/boelen-rt/src/profiler.rs`
   - **AC:** Sending a request to the dev server produces valid `[types.*]` entries in `.boelen/types.lock`.
