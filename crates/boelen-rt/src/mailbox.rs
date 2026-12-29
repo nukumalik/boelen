@@ -1,8 +1,8 @@
-//! Byte-level `BoelenMailDesc` (64 bytes, cache-line-aligned) and lock-free mailbox ring (`F3-01`).
+//! Byte-level `BoelenMailDesc` (64 bytes, cache-line-aligned) and lock-free bounded MPMC
+//! mailbox ring (Vyukov per-slot sequence protocol, `F3-01`).
 
+use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-
-use static_assertions::const_assert_eq;
 
 pub const MAIL_MAGIC_VER: u64 = 0x424C_4E31_0000_0000; // "BLN1"
 pub const MAIL_STATE_MASK: u64 = 0xFF;
@@ -64,8 +64,10 @@ pub struct BoelenMailDesc {
     pub out_len_err: u64,
 }
 
-const_assert_eq!(std::mem::size_of::<BoelenMailDesc>(), 64);
-const_assert_eq!(std::mem::align_of::<BoelenMailDesc>(), 64);
+const _: () = {
+    assert!(std::mem::size_of::<BoelenMailDesc>() == 64);
+    assert!(std::mem::align_of::<BoelenMailDesc>() == 64);
+};
 
 impl BoelenMailDesc {
     pub fn new(
@@ -143,12 +145,24 @@ pub enum MailboxError {
     Empty,
 }
 
-/// Lock-free bounded mailbox slot ring supporting concurrent producers/consumers & backpressure.
+struct MailboxSlot {
+    seq: AtomicUsize,
+    state: AtomicU64,
+    data: UnsafeCell<BoelenMailDesc>,
+}
+
+// SAFETY: Access to `data` is strictly serialized by the Vyukov `seq` protocol:
+// a producer exclusively owns `data` after advancing `enqueue_pos` (when `seq == pos`)
+// until it stores `seq = pos + 1` (Release); a consumer exclusively reads `data` after
+// advancing `dequeue_pos` (when `seq == pos + 1`) until it stores `seq = pos + cap` (Release).
+unsafe impl Sync for MailboxSlot {}
+unsafe impl Send for MailboxSlot {}
+
+/// Lock-free bounded MPMC mailbox slot ring using Vyukov per-slot sequence atomics.
 pub struct MailboxRing {
-    slots: Box<[std::sync::Mutex<BoelenMailDesc>]>,
-    states: Box<[AtomicU64]>,
-    head: AtomicUsize,
-    tail: AtomicUsize,
+    slots: Box<[MailboxSlot]>,
+    enqueue_pos: AtomicUsize,
+    dequeue_pos: AtomicUsize,
     capacity: usize,
 }
 
@@ -166,18 +180,17 @@ impl MailboxRing {
             out_len_err: 0,
         };
         let slots = (0..cap)
-            .map(|_| std::sync::Mutex::new(empty))
-            .collect::<Vec<_>>()
-            .into_boxed_slice();
-        let states = (0..cap)
-            .map(|_| AtomicU64::new(MAIL_STATE_EMPTY))
+            .map(|i| MailboxSlot {
+                seq: AtomicUsize::new(i),
+                state: AtomicU64::new(MAIL_STATE_EMPTY),
+                data: UnsafeCell::new(empty),
+            })
             .collect::<Vec<_>>()
             .into_boxed_slice();
         Self {
             slots,
-            states,
-            head: AtomicUsize::new(0),
-            tail: AtomicUsize::new(0),
+            enqueue_pos: AtomicUsize::new(0),
+            dequeue_pos: AtomicUsize::new(0),
             capacity: cap,
         }
     }
@@ -189,78 +202,84 @@ impl MailboxRing {
     /// Push a descriptor into the next available slot (returns `Err(Full)` for backpressure).
     pub fn push(&self, mut desc: BoelenMailDesc) -> Result<usize, MailboxError> {
         let mask = self.capacity - 1;
+        let mut pos = self.enqueue_pos.load(Ordering::Relaxed);
         loop {
-            let tail = self.tail.load(Ordering::Acquire);
-            let head = self.head.load(Ordering::Acquire);
-            if tail.wrapping_sub(head) >= self.capacity {
-                return Err(MailboxError::Full);
-            }
-            if self
-                .tail
-                .compare_exchange_weak(
-                    tail,
-                    tail.wrapping_add(1),
-                    Ordering::AcqRel,
+            let idx = pos & mask;
+            let slot = &self.slots[idx];
+            let seq = slot.seq.load(Ordering::Acquire);
+            let diff = (seq as isize).wrapping_sub(pos as isize);
+            if diff == 0 {
+                match self.enqueue_pos.compare_exchange_weak(
+                    pos,
+                    pos.wrapping_add(1),
                     Ordering::Relaxed,
-                )
-                .is_ok()
-            {
-                let idx = tail & mask;
-                desc.set_state(MAIL_STATE_QUEUED);
-                if let Ok(mut slot) = self.slots[idx].lock() {
-                    *slot = desc;
+                    Ordering::Relaxed,
+                ) {
+                    Ok(_) => {
+                        desc.set_state(MAIL_STATE_QUEUED);
+                        // SAFETY: we exclusively claimed this slot for generation `pos`.
+                        unsafe {
+                            *slot.data.get() = desc;
+                        }
+                        slot.state.store(MAIL_STATE_QUEUED, Ordering::Release);
+                        slot.seq.store(pos.wrapping_add(1), Ordering::Release);
+                        return Ok(idx);
+                    }
+                    Err(actual) => pos = actual,
                 }
-                self.states[idx].store(MAIL_STATE_QUEUED, Ordering::Release);
-                return Ok(idx);
+            } else if diff < 0 {
+                return Err(MailboxError::Full);
+            } else {
+                pos = self.enqueue_pos.load(Ordering::Relaxed);
             }
         }
     }
 
-    /// Claim the next queued descriptor (`QUEUED` -> `CLAIMED`).
+    /// Claim the next queued descriptor (`QUEUED` -> `CLAIMED`) and release the slot for reuse.
     pub fn claim(&self) -> Result<(usize, BoelenMailDesc), MailboxError> {
         let mask = self.capacity - 1;
+        let mut pos = self.dequeue_pos.load(Ordering::Relaxed);
         loop {
-            let head = self.head.load(Ordering::Acquire);
-            let tail = self.tail.load(Ordering::Acquire);
-            if head == tail {
-                return Err(MailboxError::Empty);
-            }
-            let idx = head & mask;
-            if self.states[idx].load(Ordering::Acquire) != MAIL_STATE_QUEUED {
-                return Err(MailboxError::Empty);
-            }
-            if self
-                .head
-                .compare_exchange_weak(
-                    head,
-                    head.wrapping_add(1),
-                    Ordering::AcqRel,
+            let idx = pos & mask;
+            let slot = &self.slots[idx];
+            let seq = slot.seq.load(Ordering::Acquire);
+            let diff = (seq as isize).wrapping_sub(pos.wrapping_add(1) as isize);
+            if diff == 0 {
+                match self.dequeue_pos.compare_exchange_weak(
+                    pos,
+                    pos.wrapping_add(1),
                     Ordering::Relaxed,
-                )
-                .is_ok()
-            {
-                self.states[idx].store(MAIL_STATE_CLAIMED, Ordering::Release);
-                let mut desc = *self.slots[idx].lock().expect("slot lock");
-                desc.set_state(MAIL_STATE_CLAIMED);
-                return Ok((idx, desc));
+                    Ordering::Relaxed,
+                ) {
+                    Ok(_) => {
+                        // SAFETY: `seq == pos + 1` Acquire guarantees producer finished writing.
+                        let mut desc = unsafe { *slot.data.get() };
+                        desc.set_state(MAIL_STATE_CLAIMED);
+                        slot.state.store(MAIL_STATE_CLAIMED, Ordering::Release);
+                        slot.seq
+                            .store(pos.wrapping_add(self.capacity), Ordering::Release);
+                        return Ok((idx, desc));
+                    }
+                    Err(actual) => pos = actual,
+                }
+            } else if diff < 0 {
+                return Err(MailboxError::Empty);
+            } else {
+                pos = self.dequeue_pos.load(Ordering::Relaxed);
             }
         }
     }
 
-    /// Mark a slot `DONE`, `ABORTED`, or `CRASHED`.
-    pub fn complete_slot(&self, idx: usize, state: u64, out_len_err: u64) {
+    /// Mark a slot state (`DONE`, `ABORTED`, or `CRASHED`) for observability.
+    pub fn complete_slot(&self, idx: usize, state: u64, _out_len_err: u64) {
         if idx >= self.capacity {
             return;
         }
-        if let Ok(mut slot) = self.slots[idx].lock() {
-            slot.set_state(state);
-            slot.out_len_err = out_len_err;
-        }
-        self.states[idx].store(state, Ordering::Release);
+        self.slots[idx].state.store(state, Ordering::Release);
     }
 
     pub fn slot_state(&self, idx: usize) -> u64 {
-        self.states[idx].load(Ordering::Acquire)
+        self.slots[idx].state.load(Ordering::Acquire)
     }
 }
 
@@ -323,32 +342,72 @@ mod tests {
         assert_eq!(ring.slot_state(idx), MAIL_STATE_CLAIMED);
         ring.complete_slot(idx, MAIL_STATE_DONE, 128);
         assert_eq!(ring.slot_state(idx), MAIL_STATE_DONE);
+    }
 
-        // Multi-producer concurrency check.
-        let ring2 = Arc::new(MailboxRing::new(64));
+    #[test]
+    fn mailbox_ring_mpmc_stress_wrap_around() {
+        let ring = Arc::new(MailboxRing::new(8));
+        let producers = 4usize;
+        let consumers = 4usize;
+        let per_producer = 1000usize;
+        let total = producers * per_producer;
+
+        let consumed = Arc::new(AtomicUsize::new(0));
+        let sum_in = Arc::new(AtomicU64::new(0));
+        let sum_out = Arc::new(AtomicU64::new(0));
+
         let mut handles = Vec::new();
-        for t in 0..4u32 {
-            let r = ring2.clone();
+        for p in 0..producers {
+            let r = ring.clone();
+            let s_in = sum_in.clone();
             handles.push(thread::spawn(move || {
-                for i in 0..10u32 {
-                    let _ = r.push(BoelenMailDesc::new(
-                        t * 10 + i,
+                for i in 0..per_producer {
+                    let id = (p * per_producer + i) as u32;
+                    let desc = BoelenMailDesc::new(
+                        id,
                         PriorityLane::Normal,
                         false,
                         PayloadFormat::Raw,
                         0,
-                        1,
-                    ));
+                        id as u64,
+                    );
+                    loop {
+                        if r.push(desc).is_ok() {
+                            s_in.fetch_add(id as u64, Ordering::Relaxed);
+                            break;
+                        }
+                        thread::yield_now();
+                    }
                 }
             }));
         }
+
+        for _ in 0..consumers {
+            let r = ring.clone();
+            let c = consumed.clone();
+            let s_out = sum_out.clone();
+            handles.push(thread::spawn(move || {
+                while c.load(Ordering::Relaxed) < total {
+                    match r.claim() {
+                        Ok((idx, d)) => {
+                            s_out.fetch_add(d.fn_id() as u64, Ordering::Relaxed);
+                            r.complete_slot(idx, MAIL_STATE_DONE, 0);
+                            c.fetch_add(1, Ordering::Relaxed);
+                        }
+                        Err(MailboxError::Empty) => thread::yield_now(),
+                        Err(MailboxError::Full) => unreachable!(),
+                    }
+                }
+            }));
+        }
+
         for h in handles {
-            h.join().unwrap();
+            h.join().expect("thread join");
         }
-        let mut claimed = 0;
-        while ring2.claim().is_ok() {
-            claimed += 1;
-        }
-        assert_eq!(claimed, 40);
+        assert_eq!(consumed.load(Ordering::Relaxed), total);
+        assert_eq!(
+            sum_in.load(Ordering::Relaxed),
+            sum_out.load(Ordering::Relaxed)
+        );
     }
 }

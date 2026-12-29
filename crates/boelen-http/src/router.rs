@@ -7,7 +7,7 @@ use axum::middleware;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use boelen_manifest::Tier;
-use boelen_rt::{EpochContext, ObservedCall, TypeProfiler};
+use boelen_rt::{ObservedCall, TypeProfiler};
 
 use crate::json::{CheckoutRequest, CheckoutResponse, calc_total};
 use crate::middleware::{MiddlewareConfig, RateLimiter, timeout_and_rate_limit};
@@ -26,7 +26,6 @@ async fn checkout_handler(
     State(state): State<AppState>,
     Json(req): Json<CheckoutRequest>,
 ) -> Json<CheckoutResponse> {
-    let ctx = EpochContext::new(1024);
     let total = calc_total(req.price, req.qty, req.discount_pct);
     if let Some(profiler) = &state.profiler {
         let mut args = BTreeMap::new();
@@ -53,7 +52,6 @@ async fn checkout_handler(
             fields,
         });
     }
-    ctx.task_group().cancel_and_reset().await;
     Json(CheckoutResponse { total })
 }
 

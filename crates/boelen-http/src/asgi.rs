@@ -1,12 +1,19 @@
 //! Uvicorn-free ASGI 3.0 & WSGI bridge protocol over JSON-lines stdio (`F2-05`).
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+/// Default maximum response frame size (16 MiB) read from the Python worker.
+pub const MAX_ASGI_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+/// Default per-request timeout when calling the Python worker.
+pub const DEFAULT_ASGI_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Protocol variant spoken by the Python worker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +52,10 @@ pub enum AsgiError {
     Spawn(#[from] std::io::Error),
     #[error("JSON serialization error: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("worker response exceeded max frame limit ({0} bytes)")]
+    ResponseTooLarge(usize),
+    #[error("worker request timed out after {0:?}")]
+    Timeout(Duration),
     #[error("worker closed unexpectedly")]
     WorkerClosed,
 }
@@ -54,6 +65,7 @@ pub struct AsgiBridge {
     child: Child,
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
+    max_response_bytes: usize,
 }
 
 impl AsgiBridge {
@@ -85,21 +97,52 @@ impl AsgiBridge {
             child,
             stdin,
             stdout,
+            max_response_bytes: MAX_ASGI_RESPONSE_BYTES,
         })
     }
 
-    /// Dispatch one HTTP request to the Python ASGI/WSGI worker.
+    /// Read a single newline-terminated response capped at `max_response_bytes`.
+    fn read_bounded_line(&mut self) -> Result<String, AsgiError> {
+        let limit = self.max_response_bytes;
+        let mut buf = Vec::with_capacity(4096.min(limit));
+        let mut limited = (&mut self.stdout).take((limit + 1) as u64);
+        let n = limited.read_until(b'\n', &mut buf)?;
+        if n == 0 {
+            return Err(AsgiError::WorkerClosed);
+        }
+        if buf.len() > limit {
+            return Err(AsgiError::ResponseTooLarge(limit));
+        }
+        String::from_utf8(buf).map_err(|e| {
+            AsgiError::Spawn(std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+        })
+    }
+
+    /// Dispatch one HTTP request to the Python ASGI/WSGI worker with bounded response reading.
     pub fn handle(&mut self, req: &HttpRequestSpec) -> Result<HttpResponseSpec, AsgiError> {
         let line = serde_json::to_string(req)?;
         writeln!(self.stdin, "{line}")?;
         self.stdin.flush()?;
 
-        let mut resp_line = String::new();
-        let n = self.stdout.read_line(&mut resp_line)?;
-        if n == 0 {
-            return Err(AsgiError::WorkerClosed);
-        }
+        let resp_line = self.read_bounded_line()?;
         Ok(serde_json::from_str(&resp_line)?)
+    }
+
+    /// Dispatch one request on a blocking thread with an async timeout so Tokio workers never stall.
+    pub async fn handle_async(
+        bridge: Arc<Mutex<Self>>,
+        req: HttpRequestSpec,
+        timeout_dur: Duration,
+    ) -> Result<HttpResponseSpec, AsgiError> {
+        let fut = tokio::task::spawn_blocking(move || {
+            let mut guard = bridge.lock().map_err(|_| AsgiError::WorkerClosed)?;
+            guard.handle(&req)
+        });
+        match tokio::time::timeout(timeout_dur, fut).await {
+            Ok(Ok(res)) => res,
+            Ok(Err(_)) => Err(AsgiError::WorkerClosed),
+            Err(_) => Err(AsgiError::Timeout(timeout_dur)),
+        }
     }
 }
 

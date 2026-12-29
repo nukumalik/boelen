@@ -12,6 +12,11 @@
 extern "C" {
 #endif
 
+/*
+ * Ownership contract for BoelenStr / BoelenBytes:
+ *   - refcount == 0: borrowed immutable view; caller must NOT free or mutate `ptr`.
+ *   - refcount > 0:  heap-allocated buffer owned cooperatively via retain/release.
+ */
 typedef struct {
     const char* ptr;
     size_t len;
@@ -60,6 +65,7 @@ static inline int64_t boelen_i64_add_checked(int64_t a, int64_t b, bool* overflo
         if (overflowed) *overflowed = true;
         return 0;
     }
+    if (overflowed) *overflowed = false;
     return res;
 }
 
@@ -69,6 +75,7 @@ static inline int64_t boelen_i64_sub_checked(int64_t a, int64_t b, bool* overflo
         if (overflowed) *overflowed = true;
         return 0;
     }
+    if (overflowed) *overflowed = false;
     return res;
 }
 
@@ -78,6 +85,7 @@ static inline int64_t boelen_i64_mul_checked(int64_t a, int64_t b, bool* overflo
         if (overflowed) *overflowed = true;
         return 0;
     }
+    if (overflowed) *overflowed = false;
     return res;
 }
 
@@ -87,15 +95,24 @@ static inline BoelenVecI64 boelen_vec_i64_new(void) {
 }
 
 static inline void boelen_vec_i64_push(BoelenVecI64* v, int64_t val) {
+    if (!v) return;
     if (v->len == v->cap) {
         size_t new_cap = v->cap == 0 ? 8 : v->cap * 2;
-        v->data = (int64_t*)realloc(v->data, new_cap * sizeof(int64_t));
+        if (new_cap <= v->cap || new_cap > SIZE_MAX / sizeof(int64_t)) {
+            abort();
+        }
+        int64_t* next = (int64_t*)realloc(v->data, new_cap * sizeof(int64_t));
+        if (!next) {
+            abort();
+        }
+        v->data = next;
         v->cap = new_cap;
     }
     v->data[v->len++] = val;
 }
 
 static inline void boelen_vec_i64_free(BoelenVecI64* v) {
+    if (!v) return;
     free(v->data);
     v->data = NULL;
     v->len = 0;
@@ -124,6 +141,8 @@ int64_t boelen_i64_mul_checked(int64_t a, int64_t b, bool* overflowed);
 BoelenVecI64 boelen_vec_i64_new(void);
 void boelen_vec_i64_push(BoelenVecI64* v, int64_t val);
 void boelen_vec_i64_free(BoelenVecI64* v);
+void boelen_print_bool(bool b);
+void boelen_print_float(double x);
 
 #endif
 

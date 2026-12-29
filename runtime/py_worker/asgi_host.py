@@ -68,10 +68,14 @@ def load_app(target: str, mode: str):
     return getattr(mod, attr_name)
 
 
+def _encode_header(value: str) -> bytes:
+    return value.encode("latin-1", errors="replace")
+
+
 async def handle_asgi(app, req: dict) -> dict:
     body_bytes = req.get("body", "").encode("utf-8")
     headers = [
-        (k.lower().encode("latin-1"), v.encode("latin-1"))
+        (_encode_header(k.lower()), _encode_header(v))
         for k, v in req.get("headers", {}).items()
     ]
     scope = {
@@ -81,8 +85,8 @@ async def handle_asgi(app, req: dict) -> dict:
         "method": req.get("method", "GET"),
         "scheme": "http",
         "path": req.get("path", "/"),
-        "raw_path": req.get("path", "/").encode("latin-1"),
-        "query_string": req.get("query", "").encode("latin-1"),
+        "raw_path": _encode_header(req.get("path", "/")),
+        "query_string": _encode_header(req.get("query", "")),
         "headers": headers,
     }
     sent_body = False
@@ -134,8 +138,13 @@ def handle_wsgi(app, req: dict) -> dict:
         "CONTENT_LENGTH": str(len(body_bytes)),
     }
     for k, v in req.get("headers", {}).items():
-        key = "HTTP_" + k.upper().replace("-", "_")
-        environ[key] = v
+        upper = k.upper().replace("-", "_")
+        if upper == "CONTENT_TYPE":
+            environ["CONTENT_TYPE"] = v
+        elif upper == "CONTENT_LENGTH":
+            environ["CONTENT_LENGTH"] = v
+        else:
+            environ["HTTP_" + upper] = v
 
     status_code = 500
     resp_headers = {}
@@ -164,17 +173,29 @@ def main():
     args = parser.parse_args()
 
     app = load_app(args.app, args.mode)
-    for line in sys.stdin:
-        line = line.strip()
-        if not line:
-            continue
-        req = json.loads(line)
-        if args.mode == "asgi":
-            resp = asyncio.run(handle_asgi(app, req))
-        else:
-            resp = handle_wsgi(app, req)
-        sys.stdout.write(json.dumps(resp) + "\n")
-        sys.stdout.flush()
+    loop = asyncio.new_event_loop() if args.mode == "asgi" else None
+    try:
+        for line in sys.stdin:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                req = json.loads(line)
+                if args.mode == "asgi":
+                    resp = loop.run_until_complete(handle_asgi(app, req))
+                else:
+                    resp = handle_wsgi(app, req)
+            except Exception as exc:
+                resp = {
+                    "status": 500,
+                    "headers": {"content-type": "application/json"},
+                    "body": json.dumps({"error": str(exc)}),
+                }
+            sys.stdout.write(json.dumps(resp) + "\n")
+            sys.stdout.flush()
+    finally:
+        if loop is not None:
+            loop.close()
 
 
 if __name__ == "__main__":

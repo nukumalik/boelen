@@ -26,6 +26,9 @@ impl Default for MiddlewareConfig {
 }
 
 /// Lock-free fixed-window (1-second) atomic rate limiter.
+///
+/// Uses a single CAS winner per window rollover so concurrent threads cannot
+/// repeatedly reset the counter and bypass `limit`.
 #[derive(Debug, Clone)]
 pub struct RateLimiter {
     window_sec: Arc<AtomicU64>,
@@ -43,23 +46,30 @@ impl RateLimiter {
     }
 
     pub fn allow(&self) -> bool {
+        if self.limit == 0 {
+            return false;
+        }
         let now_sec = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        let prev = self.window_sec.load(Ordering::Relaxed);
-        if prev != now_sec {
-            let _ = self.window_sec.compare_exchange(
-                prev,
-                now_sec,
-                Ordering::AcqRel,
-                Ordering::Relaxed,
-            );
-            self.count.store(1, Ordering::Release);
-            return self.limit > 0;
+        loop {
+            let prev = self.window_sec.load(Ordering::Acquire);
+            if prev != now_sec {
+                if self
+                    .window_sec
+                    .compare_exchange(prev, now_sec, Ordering::AcqRel, Ordering::Acquire)
+                    .is_ok()
+                {
+                    self.count.store(1, Ordering::Release);
+                    return true;
+                }
+                // Another thread won the rollover; retry against the new window.
+                continue;
+            }
+            let prev_count = self.count.fetch_add(1, Ordering::AcqRel);
+            return prev_count < self.limit;
         }
-        let n = self.count.fetch_add(1, Ordering::AcqRel) + 1;
-        n <= self.limit
     }
 }
 
@@ -75,5 +85,34 @@ pub async fn timeout_and_rate_limit(
     match tokio::time::timeout(timeout_dur, next.run(req)).await {
         Ok(resp) => resp,
         Err(_) => (StatusCode::GATEWAY_TIMEOUT, "request timeout").into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+    use std::thread;
+
+    #[test]
+    fn rate_limiter_concurrent_rollover_enforces_limit() {
+        let limiter = RateLimiter::new(5);
+        let allowed = Arc::new(AtomicUsize::new(0));
+        let mut handles = Vec::new();
+        for _ in 0..16 {
+            let l = limiter.clone();
+            let a = allowed.clone();
+            handles.push(thread::spawn(move || {
+                if l.allow() {
+                    a.fetch_add(1, Ordering::Relaxed);
+                }
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        let count = allowed.load(Ordering::Relaxed);
+        assert!(count <= 5, "expected <= 5 allowed in one window, got {count}");
+        assert!(count >= 1);
     }
 }

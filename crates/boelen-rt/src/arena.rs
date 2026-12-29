@@ -74,10 +74,15 @@ impl EpochArena {
     /// Allocate `size` bytes aligned to `align` (power of two). Returns the offset.
     pub fn alloc_offset(&mut self, size: usize, align: usize) -> usize {
         let align = align.max(1).next_power_of_two();
-        let aligned = (self.cursor + (align - 1)) & !(align - 1);
+        let aligned = self
+            .cursor
+            .checked_add(align - 1)
+            .expect("arena alignment overflow")
+            & !(align - 1);
         let end = aligned.checked_add(size).expect("arena overflow");
         if end > self.buf.len() {
-            let new_cap = (self.buf.len() * 2).max(end);
+            let doubled = self.buf.len().checked_mul(2).unwrap_or(end);
+            let new_cap = doubled.max(end);
             self.buf.resize(new_cap, 0);
         }
         self.cursor = end;
@@ -103,8 +108,11 @@ impl EpochArena {
         PromotedSnapshot(Arc::from(&self.buf[offset..offset + len]))
     }
 
-    /// Reset the arena in O(1) and advance to a fresh [`EpochId`].
+    /// Reset the arena, zeroing used bytes to prevent cross-epoch data leaks, and advance [`EpochId`].
     pub fn reset(&mut self) {
+        if self.cursor > 0 {
+            self.buf[..self.cursor].fill(0);
+        }
         self.cursor = 0;
         self.live_allocs = 0;
         self.total_resets += 1;

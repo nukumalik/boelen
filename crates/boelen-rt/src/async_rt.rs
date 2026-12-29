@@ -76,6 +76,9 @@ impl EpochTaskGroup {
     {
         let mut rx = self.ctx.subscribe_cancel();
         let handle = tokio::spawn(async move {
+            if *rx.borrow_and_update() {
+                return;
+            }
             tokio::select! {
                 _ = fut => {}
                 _ = rx.changed() => {}

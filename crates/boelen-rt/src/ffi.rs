@@ -8,8 +8,8 @@ use crate::types::BoelenVecI64;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn boelen_i64_add_checked(a: i64, b: i64, overflowed: *mut bool) -> i64 {
     let (res, ov) = checked_add(a, b);
-    if ov && !overflowed.is_null() {
-        unsafe { *overflowed = true };
+    if !overflowed.is_null() {
+        unsafe { *overflowed = ov };
     }
     res
 }
@@ -19,8 +19,8 @@ pub unsafe extern "C" fn boelen_i64_add_checked(a: i64, b: i64, overflowed: *mut
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn boelen_i64_sub_checked(a: i64, b: i64, overflowed: *mut bool) -> i64 {
     let (res, ov) = checked_sub(a, b);
-    if ov && !overflowed.is_null() {
-        unsafe { *overflowed = true };
+    if !overflowed.is_null() {
+        unsafe { *overflowed = ov };
     }
     res
 }
@@ -30,8 +30,8 @@ pub unsafe extern "C" fn boelen_i64_sub_checked(a: i64, b: i64, overflowed: *mut
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn boelen_i64_mul_checked(a: i64, b: i64, overflowed: *mut bool) -> i64 {
     let (res, ov) = checked_mul(a, b);
-    if ov && !overflowed.is_null() {
-        unsafe { *overflowed = true };
+    if !overflowed.is_null() {
+        unsafe { *overflowed = ov };
     }
     res
 }
@@ -45,6 +45,16 @@ pub extern "C" fn boelen_vec_i64_new() -> BoelenVecI64 {
     }
 }
 
+fn validate_vec_header(v: &BoelenVecI64) -> bool {
+    if v.cap < v.len {
+        return false;
+    }
+    if (v.len > 0 || v.cap > 0) && v.data.is_null() {
+        return false;
+    }
+    v.cap.checked_mul(std::mem::size_of::<i64>()).is_some()
+}
+
 /// # Safety
 /// `v` must be null or point to a valid [`BoelenVecI64`] created by `boelen_vec_i64_new`.
 #[unsafe(no_mangle)]
@@ -52,20 +62,24 @@ pub unsafe extern "C" fn boelen_vec_i64_push(v: *mut BoelenVecI64, val: i64) {
     if v.is_null() {
         return;
     }
+    let header = unsafe { &mut *v };
+    if !validate_vec_header(header) {
+        return;
+    }
     unsafe {
-        let mut vec = if (*v).data.is_null() {
+        let mut vec = if header.data.is_null() {
             Vec::new()
         } else {
-            Vec::from_raw_parts((*v).data, (*v).len, (*v).cap)
+            Vec::from_raw_parts(header.data, header.len, header.cap)
         };
         vec.push(val);
         let ptr = vec.as_mut_ptr();
         let len = vec.len();
         let cap = vec.capacity();
         std::mem::forget(vec);
-        (*v).data = ptr;
-        (*v).len = len;
-        (*v).cap = cap;
+        header.data = ptr;
+        header.len = len;
+        header.cap = cap;
     }
 }
 
@@ -76,12 +90,37 @@ pub unsafe extern "C" fn boelen_vec_i64_free(v: *mut BoelenVecI64) {
     if v.is_null() {
         return;
     }
+    let header = unsafe { &mut *v };
+    if !validate_vec_header(header) {
+        return;
+    }
     unsafe {
-        if !(*v).data.is_null() {
-            drop(Vec::from_raw_parts((*v).data, (*v).len, (*v).cap));
-            (*v).data = std::ptr::null_mut();
-            (*v).len = 0;
-            (*v).cap = 0;
+        if !header.data.is_null() {
+            drop(Vec::from_raw_parts(header.data, header.len, header.cap));
+            header.data = std::ptr::null_mut();
+            header.len = 0;
+            header.cap = 0;
         }
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn boelen_print_bool(b: bool) {
+    print!("{}", if b { "True" } else { "False" });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn boelen_print_float(x: f64) {
+    let s = format!("{x:.15}");
+    let trimmed = if s.contains('.') && !s.contains('e') && !s.contains('E') {
+        let t = s.trim_end_matches('0');
+        if t.ends_with('.') {
+            format!("{t}0")
+        } else {
+            t.to_string()
+        }
+    } else {
+        s
+    };
+    print!("{trimmed}");
 }
