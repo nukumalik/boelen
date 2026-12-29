@@ -27,7 +27,15 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Verify C11 compiler (clang / gcc / MSVC)
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deterministic Python check deps
+        run: python -m pip install --upgrade pip tiktoken
+
+      - name: Verify C11 compiler (clang / gcc / zig)
         shell: bash
         run: |
           if command -v clang >/dev/null 2>&1; then
@@ -56,5 +64,17 @@ jobs:
       - name: Run clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Run workspace tests
+      - name: Run workspace tests (including ABI layout checks)
         run: cargo test --workspace
+
+      - name: Build boelen CLI (--release)
+        run: cargo build --release -p boelen-cli
+
+      - name: Check stripped @native release binary size (< 20 MB)
+        run: python benches/harness/binary_size.py --max-mb 20
+
+      - name: Check AI token efficiency ratio (<= 1.05x)
+        run: python benches/harness/token_ratio.py
+
+      - name: Run smoke benchmark harness
+        run: python benches/harness/run_all.py --mode smoke --output benches/results/bench-results.json

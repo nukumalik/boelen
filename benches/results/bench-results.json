@@ -1,0 +1,173 @@
+{
+  "schema_version": "1.0",
+  "mode": "smoke",
+  "commit_sha": "20d1ad2",
+  "os": "Windows",
+  "os_release": "11",
+  "arch": "AMD64",
+  "cpu_count": 12,
+  "python_version": "3.15.3",
+  "timestamp_utc": "2026-12-29T09:49:53.187528+00:00",
+  "tools": {
+    "c11_compiler": null,
+    "oha": null,
+    "wrk": null,
+    "cargo": "C:\\Users\\nukum\\.cargo\\bin\\cargo.EXE",
+    "strip": null,
+    "tiktoken": false,
+    "psutil": false,
+    "fastapi": false,
+    "uvicorn": false
+  },
+  "summary": {
+    "pass": 3,
+    "fail": 1,
+    "skipped": 6
+  },
+  "benchmarks": [
+    {
+      "id": "cold_start",
+      "name": "Cold Start (@native API & CLI)",
+      "target": "< 40 ms",
+      "status": "FAIL",
+      "reason": "median 513.09 ms >= 40 ms (binary=boelen.exe, path=debug)",
+      "metrics": {
+        "binary": "target\\debug\\boelen.exe",
+        "warmup": 2,
+        "latency_ms": {
+          "iterations": 5.0,
+          "min": 512.9991,
+          "mean": 513.74,
+          "median": 513.0932,
+          "p95": 515.0292,
+          "p99": 515.1642,
+          "max": 515.198
+        }
+      }
+    },
+    {
+      "id": "ram_baseline",
+      "name": "RAM Baseline (Core Cell @native)",
+      "target": "< 25 MB",
+      "status": "PASS",
+      "reason": "",
+      "metrics": {
+        "binary": "target\\debug\\boelen.exe",
+        "warmup_requests": 100,
+        "idle_rss_mb": 9.312,
+        "post_warmup_rss_mb": 9.672
+      }
+    },
+    {
+      "id": "ram_under_load",
+      "name": "RAM Under Load (Epoch Arena)",
+      "target": "flat RSS drift (< 5 MB)",
+      "status": "SKIPPED",
+      "reason": "skipped in smoke mode (run with --mode ci or --mode full)",
+      "metrics": {}
+    },
+    {
+      "id": "http_throughput",
+      "name": "HTTP/JSON Throughput vs FastAPI/Uvicorn",
+      "target": ">= 5x FastAPI",
+      "status": "SKIPPED",
+      "reason": "skipped in smoke/ci modes (run with --mode full)",
+      "metrics": {}
+    },
+    {
+      "id": "compute_microbench",
+      "name": "Compute Micro-Benchmark (@native vs CPython)",
+      "target": "> 1x CPython (report ratio)",
+      "status": "SKIPPED",
+      "reason": "no C11 compiler found on PATH (clang/gcc/zig); CPython baseline recorded",
+      "metrics": {
+        "n": 20000,
+        "warmup": 2,
+        "cpython_ms": {
+          "iterations": 5.0,
+          "min": 2.9704,
+          "mean": 3.0544,
+          "median": 3.0442,
+          "p95": 3.1607,
+          "p99": 3.1751,
+          "max": 3.1787
+        }
+      }
+    },
+    {
+      "id": "shm_bridge_latency",
+      "name": "SHM Bridge Latency (@native -> @py)",
+      "target": "< 100 us",
+      "status": "PASS",
+      "reason": "Rust SHM IPC test asserts avg roundtrip < 100 us (64-row Arrow frame); cross-process @py SHM bench pending OS worker spawn",
+      "metrics": {
+        "shm_rust_test_passed": true,
+        "shm_rust_test_wall_ms": 5254.02,
+        "json_ipc_1000_rows_us": {
+          "iterations": 5.0,
+          "min": 929.3,
+          "mean": 951.4,
+          "median": 939.5999,
+          "p95": 982.9601,
+          "p99": 987.5521,
+          "max": 988.7001
+        }
+      }
+    },
+    {
+      "id": "loop_inversion_batching",
+      "name": "Auto Loop-Inversion Batching",
+      "target": "batch >> per-item crossings",
+      "status": "PASS",
+      "reason": "",
+      "metrics": {
+        "batch_items": 10000,
+        "measured_crossings": 200,
+        "warmup": 2,
+        "batch_ms": {
+          "iterations": 5.0,
+          "min": 1.2287,
+          "mean": 1.2567,
+          "median": 1.2563,
+          "p95": 1.2886,
+          "p99": 1.2912,
+          "max": 1.2918
+        },
+        "per_item_ms": {
+          "iterations": 5.0,
+          "min": 7.6849,
+          "mean": 8.3254,
+          "median": 8.5122,
+          "p95": 8.866,
+          "p99": 8.9081,
+          "max": 8.9186
+        },
+        "normalized_speedup_ratio": 338.78
+      }
+    },
+    {
+      "id": "websocket_concurrency",
+      "name": "WebSocket Concurrency (1,000+ connections)",
+      "target": "RSS/conn + echo p99",
+      "status": "SKIPPED",
+      "reason": "boelen-http does not yet expose a WebSocket endpoint",
+      "metrics": {}
+    },
+    {
+      "id": "hot_reload",
+      "name": "Hot Reload (boelen dev)",
+      "target": "< 100 ms (DB/@py PID unchanged)",
+      "status": "SKIPPED",
+      "reason": "boelen dev requires C11 compiler for rebuild and does not yet manage live DB/@py worker PIDs",
+      "metrics": {}
+    },
+    {
+      "id": "worker_crash_recovery",
+      "name": "Worker @py Crash Recovery (SIGKILL)",
+      "target": "< 50 ms (0 core errors)",
+      "status": "SKIPPED",
+      "reason": "boelen-pybridge::WarmSparePool is currently an in-memory slot pool without OS worker PIDs",
+      "metrics": {}
+    }
+  ]
+}

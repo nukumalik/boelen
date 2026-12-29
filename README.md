@@ -1,25 +1,105 @@
-<p align="center">
-  <img src="./docs/assets/logo.png" alt="Boelen logo" width="160" />
-</p>
+<div align="left">
+    <picture>
+        <img alt="Boelen logo" src="./docs/assets/logo.png" width="160">
+    </picture>
 
-<h1 align="center">Boelen</h1>
+<h1>Boelen</h1>
 
-**Boelen v0.1** — A Pythonic systems language and runtime with a pure Rust compiler (`Boelen IR → C11`), `boelen-rt`, an `axum`/`tokio` HTTP/ASGI surface, and a CPython sidecar design over shared memory.
+[![MIT OR Apache-2.0 Licensed](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-brightgreen.svg?style=flat-square)](./LICENSE-MIT)
 
-## Quick Start
+</div>
+
+Boelen compiles a Pythonic source language through a pure Rust toolchain (`Boelen IR -> C11`) into native binaries backed by `boelen-rt` and an `axum`/`tokio` HTTP/ASGI server, alongside a CPython sidecar design over shared memory. It is built for developers who want Python syntax with compiled runtime predictability and explicit Rust-checked ABI boundaries.
+
+## Requirements
+
+- Rust toolchain (`rustc` and `cargo`, edition `2024`)
+- A C11 compiler (`clang`, `gcc`, or `zig`) for compiling `@native` binaries
+- Python (`3.12` in CI; `3.11–3.15` supported for local tooling and `@py` sidecar)
+- Optional: `uv` (PyPI resolution for `boelen add`), `tiktoken` (exact `cl100k_base` token check), `fastapi`/`uvicorn`/`psutil`/`oha` (full benchmark suite)
+
+See [Toolchain Setup](./docs/how-to/dev-setup.md) for platform-specific install steps.
+
+## Installation
+
+Build the `boelen` CLI from this checkout:
 
 ```bash
-cargo check --workspace
-cargo test --workspace
-cargo run -p boelen-cli -- doctor
+cargo build --release -p boelen-cli
 ```
+
+## Quick start
+
+Verify your local toolchain, then inspect the CLI commands:
+
+```bash
+cargo run -p boelen-cli -- doctor
+cargo run -p boelen-cli -- --help
+```
+
+To initialize, build, and run a project, follow [Build Your First Boelen Project](./docs/tutorials/first-project.md) or check the [CLI Reference](./docs/reference/cli.md).
+
+## Benchmarks
+
+<!-- BENCH:START -->
+Latest run (`commit 20d1ad2`, Windows 11 AMD64, 12 vCPU, `--mode smoke`; raw output in [bench-results.json](./benches/results/bench-results.json)):
+
+| Benchmark | Target v0.1 | Measured | Status |
+| :--- | :--- | :--- | :--- |
+| Cold Start (@native API & CLI) | `< 40 ms` | `513.09 ms` median (`target/debug/boelen.exe`) | **FAIL** |
+| RAM Baseline (Core Cell @native) | `< 25 MB` | `9.31 MB` idle / `9.67 MB` post-warmup (100 req) | **PASS** |
+| SHM Bridge Latency (@native -> @py) | `< 100 us` | Arrow zero-copy test PASS vs `939.60 us` JSON IPC (1,000 rows) | **PASS** |
+| Auto Loop-Inversion Batching | `batch >> per-item crossings` | `338.78x` speedup (`1.26 ms` median batch) | **PASS** |
+
+> [!NOTE]
+> 6 scenario(s) explicitly marked **`SKIPPED`** in this run (`ram_under_load`, `http_throughput`, `compute_microbench`, `websocket_concurrency`, `hot_reload`, `worker_crash_recovery`) due to mode limits, missing optional tools, or runtime features still pending implementation.
+<!-- BENCH:END -->
+
+Run the checks locally:
+
+```bash
+python benches/harness/token_ratio.py
+python benches/harness/binary_size.py --max-mb 20
+python benches/harness/run_all.py --mode smoke --output benches/results/bench-results.json
+```
+
+See [benches/README.md](./benches/README.md) for `--mode ci` and `--mode full` usage and the JSON schema. Scheduled and label-triggered reports run via [.github/workflows/bench.yml](./.github/workflows/bench.yml).
 
 ## Documentation
 
-Browse the full Diátaxis documentation hub at [**docs/README.md**](./docs/README.md):
+Browse the full documentation hub at [docs/README.md](./docs/README.md):
 
-- **Tutorial:** [Build Your First Boelen Project](./docs/tutorials/first-project.md)
-- **How-to Guides:** [Toolchain Setup](./docs/how-to/dev-setup.md) · [Add Dependencies](./docs/how-to/add-dependencies.md) · [Dev Server & Type Profiler](./docs/how-to/run-dev-and-hotswap.md) · [Replay a Crash](./docs/how-to/replay-crash.md)
+- **Tutorials:** [Build Your First Boelen Project](./docs/tutorials/first-project.md)
+- **How-to guides:** [Toolchain Setup](./docs/how-to/dev-setup.md) · [Add Dependencies](./docs/how-to/add-dependencies.md) · [Dev Server & Type Profiler](./docs/how-to/run-dev-and-hotswap.md) · [Replay a Crash](./docs/how-to/replay-crash.md)
 - **Reference:** [CLI](./docs/reference/cli.md) · [Manifest & Lockfiles](./docs/reference/manifest.md) · [C11 Runtime ABI](./docs/reference/runtime-abi.md) · [All 12 Crates](./docs/reference/crates/README.md) · [Glossary](./docs/glossary.md)
 - **Explanation:** [3-Layer Architecture](./docs/explanation/architecture.md) · [`@native` vs `@py` & SHM](./docs/explanation/native-vs-py-and-shm.md) · [Runtime Model](./docs/explanation/runtime-model.md)
-- **Project Records:** [Specification](./docs/project/spec.md) · [Plan](./docs/project/plan.md) · [Tasks](./docs/project/tasks.md)
+- **Benchmarks & CI:** [Benchmark Guide](./benches/README.md) · [Smoke Results](./benches/results/bench-results.json) · [CI Gate](./.github/workflows/ci.yml) · [Bench Workflow](./.github/workflows/bench.yml)
+- **Project records:** [Specification](./docs/project/spec.md) · [Plan](./docs/project/plan.md) · [Tasks](./docs/project/tasks.md)
+
+## Testing
+
+Commands enforced by [.github/workflows/ci.yml](./.github/workflows/ci.yml):
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+`cargo test --workspace` includes compile-time C-ABI layout checks (`BoelenMailDesc == 64 bytes`, `BoelenStrC`, `BoelenBytesC`, `BoelenVecI64`, `BoelenVecF64`).
+
+## Changelog
+
+See [CHANGELOG.md](./CHANGELOG.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md) and our [Code of Conduct](./CODE_OF_CONDUCT.md).
+
+## Security
+
+See [SECURITY.md](./SECURITY.md).
+
+## License
+
+Dual-licensed under either of [MIT](./LICENSE-MIT) or [Apache-2.0](./LICENSE-APACHE), matching [Cargo.toml](./Cargo.toml).
