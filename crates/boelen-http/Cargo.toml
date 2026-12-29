@@ -8,7 +8,6 @@ license.workspace = true
 arc-swap.workspace = true
 axum.workspace = true
 boelen-manifest.workspace = true
-boelen-pybridge.workspace = true
 boelen-rt.workspace = true
 serde.workspace = true
 serde_json.workspace = true

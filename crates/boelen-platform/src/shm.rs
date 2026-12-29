@@ -1,4 +1,11 @@
 //! Cross-platform shared memory region abstraction (`ShmRegion`).
+//!
+//! Uses raw pointers (`NonNull<u8>`) with volatile byte copies and atomic load/store
+//! helpers rather than creating `&[u8]` / `&mut [u8]` references over cross-process
+//! `MAP_SHARED` memory, avoiding Rust aliasing/data-race UB.
+
+use std::ptr;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use thiserror::Error;
 
@@ -9,6 +16,8 @@ pub enum ShmError {
     InvalidName(String),
     #[error("shared memory size must be greater than zero")]
     ZeroSize,
+    #[error("shared memory alignment error at offset {offset} (requires {align}-byte alignment)")]
+    Unaligned { offset: usize, align: usize },
     #[error("shared memory access out of bounds (offset={offset}, len={len}, capacity={capacity})")]
     OutOfBounds {
         offset: usize,
@@ -81,41 +90,71 @@ impl ShmRegion {
         self.len() == 0
     }
 
-    /// Read bytes starting at `offset` into `dst`.
-    pub fn read_at(&self, offset: usize, dst: &mut [u8]) -> Result<(), ShmError> {
-        let end = offset.checked_add(dst.len()).ok_or(ShmError::OutOfBounds {
+    fn check_bounds(&self, offset: usize, len: usize) -> Result<usize, ShmError> {
+        let end = offset.checked_add(len).ok_or(ShmError::OutOfBounds {
             offset,
-            len: dst.len(),
+            len,
             capacity: self.len(),
         })?;
         if end > self.len() {
             return Err(ShmError::OutOfBounds {
                 offset,
-                len: dst.len(),
+                len,
                 capacity: self.len(),
             });
         }
-        let slice = self.inner.as_slice();
-        dst.copy_from_slice(&slice[offset..end]);
+        Ok(end)
+    }
+
+    /// Copy bytes starting at `offset` into `dst` using raw pointers (no `&[u8]` over SHM).
+    pub fn read_at(&self, offset: usize, dst: &mut [u8]) -> Result<(), ShmError> {
+        self.check_bounds(offset, dst.len())?;
+        // SAFETY: bounds checked above; raw pointer copy avoids creating a Rust slice
+        // reference over cross-process shared memory.
+        unsafe {
+            let src = self.inner.as_ptr().add(offset);
+            ptr::copy_nonoverlapping(src, dst.as_mut_ptr(), dst.len());
+        }
         Ok(())
     }
 
-    /// Write `src` bytes starting at `offset`.
+    /// Copy `src` bytes starting at `offset` using raw pointers (no `&mut [u8]` over SHM).
     pub fn write_at(&mut self, offset: usize, src: &[u8]) -> Result<(), ShmError> {
-        let end = offset.checked_add(src.len()).ok_or(ShmError::OutOfBounds {
-            offset,
-            len: src.len(),
-            capacity: self.len(),
-        })?;
-        if end > self.len() {
-            return Err(ShmError::OutOfBounds {
-                offset,
-                len: src.len(),
-                capacity: self.len(),
-            });
+        self.check_bounds(offset, src.len())?;
+        // SAFETY: bounds checked above; raw pointer copy avoids creating a Rust mutable
+        // slice reference over cross-process shared memory.
+        unsafe {
+            let dst = self.inner.as_mut_ptr().add(offset);
+            ptr::copy_nonoverlapping(src.as_ptr(), dst, src.len());
         }
-        let slice = self.inner.as_mut_slice();
-        slice[offset..end].copy_from_slice(src);
+        Ok(())
+    }
+
+    /// Atomically load a 4-byte-aligned `u32` at `offset` with `Acquire` ordering.
+    pub fn load_u32_acquire(&self, offset: usize) -> Result<u32, ShmError> {
+        self.check_bounds(offset, 4)?;
+        if !offset.is_multiple_of(4) {
+            return Err(ShmError::Unaligned { offset, align: 4 });
+        }
+        // SAFETY: bounds and 4-byte alignment verified; mmap/MapViewOfFile base is page-aligned.
+        let val = unsafe {
+            let p = self.inner.as_ptr().add(offset).cast::<AtomicU32>();
+            (*p).load(Ordering::Acquire)
+        };
+        Ok(val)
+    }
+
+    /// Atomically store a 4-byte-aligned `u32` at `offset` with `Release` ordering.
+    pub fn store_u32_release(&mut self, offset: usize, val: u32) -> Result<(), ShmError> {
+        self.check_bounds(offset, 4)?;
+        if !offset.is_multiple_of(4) {
+            return Err(ShmError::Unaligned { offset, align: 4 });
+        }
+        // SAFETY: bounds and 4-byte alignment verified; mmap/MapViewOfFile base is page-aligned.
+        unsafe {
+            let p = self.inner.as_mut_ptr().add(offset).cast::<AtomicU32>();
+            (*p).store(val, Ordering::Release);
+        }
         Ok(())
     }
 }

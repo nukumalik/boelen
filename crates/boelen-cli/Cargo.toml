@@ -15,12 +15,14 @@ boelen-codegen-c.workspace = true
 boelen-frontend.workspace = true
 boelen-http.workspace = true
 boelen-ir.workspace = true
-boelen-jit.workspace = true
 boelen-manifest.workspace = true
 boelen-pkg.workspace = true
 boelen-platform.workspace = true
-boelen-pybridge.workspace = true
 boelen-rt.workspace = true
 boelen-types.workspace = true
 clap.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+boelen-pybridge.workspace = true
+tempfile.workspace = true

@@ -28,13 +28,16 @@ clap = { version = "4", features = ["derive"] }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 static_assertions = "1"
+tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 toml = "0.8"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_System_Memory",
 ] }
 
@@ -47,6 +50,5 @@ boelen-codegen-c = { path = "crates/boelen-codegen-c" }
 boelen-rt = { path = "crates/boelen-rt" }
 boelen-http = { path = "crates/boelen-http" }
 boelen-pybridge = { path = "crates/boelen-pybridge" }
-boelen-jit = { path = "crates/boelen-jit" }
 boelen-pkg = { path = "crates/boelen-pkg" }
 rustpython-parser = "0.4"

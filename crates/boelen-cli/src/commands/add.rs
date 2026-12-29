@@ -4,10 +4,13 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use boelen_manifest::{BoelenConfig, BoelenLock, DependencySpec, LockedPackage};
-use boelen_pkg::{GlobalStore, generate_stub, lookup_native_substitution, uv_install};
+use boelen_pkg::{
+    GlobalStore, generate_stub, lookup_native_substitution, uv_install, validate_package_name,
+};
 
 /// Add a package via Smart Native Substitution or `uv` + `.pyi` Auto-Shim (`F3-07`).
 pub fn add_package(project_dir: &Path, package: &str, offline: bool) -> Result<()> {
+    validate_package_name(package).with_context(|| format!("invalid package `{package}`"))?;
     let manifest_path = project_dir.join("boelen.toml");
     let raw = fs::read_to_string(&manifest_path)
         .with_context(|| format!("failed to read {}", manifest_path.display()))?;

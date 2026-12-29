@@ -3,7 +3,6 @@
 use std::ffi::CString;
 use std::io;
 use std::ptr::{self, NonNull};
-use std::slice;
 
 use crate::sandbox::{SandboxCapability, SandboxPolicy, StubSandboxPolicy};
 use crate::shm::{ShmError, ShmRegion};
@@ -13,17 +12,10 @@ use crate::{OsPlatform, PlatformError};
 pub struct UnixPlatform;
 
 static SUPERVISOR: StubSupervisor = StubSupervisor;
-#[cfg(target_os = "linux")]
+// Kernel sandboxing (seccomp/Landlock/Seatbelt) is not yet enforced at worker spawn.
+// Report `None` honestly so `enforce` mode fails closed.
 static SANDBOX: StubSandboxPolicy = StubSandboxPolicy {
-    capability: SandboxCapability::Full,
-};
-#[cfg(target_os = "macos")]
-static SANDBOX: StubSandboxPolicy = StubSandboxPolicy {
-    capability: SandboxCapability::Restricted,
-};
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-static SANDBOX: StubSandboxPolicy = StubSandboxPolicy {
-    capability: SandboxCapability::Partial,
+    capability: SandboxCapability::None,
 };
 
 impl OsPlatform for UnixPlatform {
@@ -63,17 +55,23 @@ unsafe impl Send for UnixShm {}
 unsafe impl Sync for UnixShm {}
 
 fn to_posix_shm_name(name: &str) -> Result<CString, ShmError> {
-    let normalized = if name.starts_with('/') {
-        name.to_string()
-    } else {
-        format!("/{name}")
-    };
-    CString::new(normalized).map_err(|_| ShmError::InvalidName(name.to_string()))
+    let bare = name.strip_prefix('/').unwrap_or(name);
+    if bare.is_empty()
+        || bare.len() > 200
+        || bare.contains('/')
+        || bare.contains('\0')
+        || bare.contains("..")
+    {
+        return Err(ShmError::InvalidName(name.to_string()));
+    }
+    CString::new(format!("/{bare}")).map_err(|_| ShmError::InvalidName(name.to_string()))
 }
 
 impl UnixShm {
     pub(crate) fn create(name: &str, size: usize) -> Result<Self, ShmError> {
         let c_name = to_posix_shm_name(name)?;
+        // Do NOT force-unlink on EEXIST: fail cleanly to avoid hijacking or disrupting
+        // another live process's SHM segment.
         let fd = unsafe {
             libc::shm_open(
                 c_name.as_ptr(),
@@ -81,33 +79,12 @@ impl UnixShm {
                 0o600,
             )
         };
-        let fd = if fd < 0 {
-            let err = io::Error::last_os_error();
-            if err.raw_os_error() == Some(libc::EEXIST) {
-                unsafe { libc::shm_unlink(c_name.as_ptr()) };
-                let retry_fd = unsafe {
-                    libc::shm_open(
-                        c_name.as_ptr(),
-                        libc::O_CREAT | libc::O_RDWR | libc::O_EXCL,
-                        0o600,
-                    )
-                };
-                if retry_fd < 0 {
-                    return Err(ShmError::Os {
-                        op: "shm_open",
-                        source: io::Error::last_os_error(),
-                    });
-                }
-                retry_fd
-            } else {
-                return Err(ShmError::Os {
-                    op: "shm_open",
-                    source: err,
-                });
-            }
-        } else {
-            fd
-        };
+        if fd < 0 {
+            return Err(ShmError::Os {
+                op: "shm_open",
+                source: io::Error::last_os_error(),
+            });
+        }
 
         let trunc = unsafe { libc::ftruncate(fd, size as libc::off_t) };
         if trunc != 0 {
@@ -166,6 +143,25 @@ impl UnixShm {
             });
         }
 
+        // Verify backing object size before mmap to prevent SIGBUS on undersized segments.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstat(fd, &mut st) } != 0 {
+            let err = io::Error::last_os_error();
+            unsafe { libc::close(fd) };
+            return Err(ShmError::Os {
+                op: "fstat",
+                source: err,
+            });
+        }
+        if st.st_size < 0 || (st.st_size as usize) < size {
+            unsafe { libc::close(fd) };
+            return Err(ShmError::OutOfBounds {
+                offset: 0,
+                len: size,
+                capacity: st.st_size.max(0) as usize,
+            });
+        }
+
         let mapped = unsafe {
             libc::mmap(
                 ptr::null_mut(),
@@ -202,12 +198,12 @@ impl UnixShm {
         self.len
     }
 
-    pub(crate) fn as_slice(&self) -> &[u8] {
-        unsafe { slice::from_raw_parts(self.ptr.as_ptr(), self.len) }
+    pub(crate) fn as_ptr(&self) -> *const u8 {
+        self.ptr.as_ptr()
     }
 
-    pub(crate) fn as_mut_slice(&mut self) -> &mut [u8] {
-        unsafe { slice::from_raw_parts_mut(self.ptr.as_ptr(), self.len) }
+    pub(crate) fn as_mut_ptr(&mut self) -> *mut u8 {
+        self.ptr.as_ptr()
     }
 }
 

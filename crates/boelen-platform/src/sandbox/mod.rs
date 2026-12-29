@@ -7,6 +7,8 @@ pub mod windows;
 /// Degree of kernel-level sandboxing supported by the current OS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SandboxCapability {
+    /// No kernel-level sandbox enforcement is currently active.
+    None,
     /// Full syscall + filesystem + resource enforcement (Linux `seccomp` + Landlock).
     Full,
     /// Profile-based restriction with some gaps (macOS Seatbelt).
@@ -19,6 +21,7 @@ impl SandboxCapability {
     /// Short human-readable label for `boelen doctor`.
     pub fn label(self) -> &'static str {
         match self {
+            Self::None => "None (unimplemented)",
             Self::Full => "Full (seccomp/Landlock)",
             Self::Restricted => "Restricted (Seatbelt)",
             Self::Partial => "Partial (Job Objects/Restricted Token)",
@@ -42,6 +45,7 @@ pub struct SandboxConfig {
 pub enum SandboxAction {
     Eval,
     NetworkConnect(String),
+    FsRead(String),
     FsWrite(String),
     Exec(String),
 }
@@ -66,6 +70,16 @@ pub trait SandboxPolicy: Send + Sync {
             SandboxAction::NetworkConnect(host) if !config.allow_net => Err(format!(
                 "sandbox[enforce]: outbound network to `{host}` blocked"
             )),
+            SandboxAction::FsRead(path)
+                if !config.fs_read.is_empty()
+                    && !config.fs_read.iter().any(|allowed| {
+                        allowed == "*" || path.starts_with(allowed)
+                    }) =>
+            {
+                Err(format!(
+                    "sandbox[enforce]: filesystem read from `{path}` blocked"
+                ))
+            }
             SandboxAction::FsWrite(path) if !config.fs_write => Err(format!(
                 "sandbox[enforce]: filesystem write to `{path}` blocked"
             )),

@@ -6,5 +6,8 @@ license.workspace = true
 
 [dependencies]
 boelen-manifest.workspace = true
-boelen-platform.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

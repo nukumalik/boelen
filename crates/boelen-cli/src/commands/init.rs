@@ -3,6 +3,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use boelen_manifest::{BoelenConfig, ProjectMeta, SurfaceConfig};
+use boelen_pkg::validate_safe_filename;
 
 const STARTER_MAIN: &str = r#"TAX_RATE = 0.11
 
@@ -16,6 +17,12 @@ print(f"Total: {calc_total(100.0, 2, 10.0)}")
 
 pub fn run(name: &str) -> Result<()> {
     let root = Path::new(name);
+    let project_name = root
+        .file_name()
+        .and_then(|n| n.to_str())
+        .context("invalid project directory name")?;
+    validate_safe_filename(project_name)
+        .with_context(|| format!("invalid project name `{project_name}`"))?;
     if root.exists() {
         bail!("directory `{name}` already exists");
     }

@@ -4,9 +4,14 @@ use std::ffi::OsStr;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::ptr::{self, NonNull};
-use std::slice;
 
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
+};
+use windows_sys::Win32::Security::Authorization::{
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows_sys::Win32::System::Memory::{
     CreateFileMappingW, FILE_MAP_ALL_ACCESS, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile,
     OpenFileMappingW, PAGE_READWRITE, UnmapViewOfFile,
@@ -20,8 +25,10 @@ use crate::{OsPlatform, PlatformError};
 pub struct WindowsPlatform;
 
 static SUPERVISOR: StubSupervisor = StubSupervisor;
+// Kernel sandboxing (Job Objects/Restricted Token) is not yet enforced at worker spawn.
+// Report `None` honestly so `enforce` mode fails closed.
 static SANDBOX: StubSandboxPolicy = StubSandboxPolicy {
-    capability: SandboxCapability::Partial,
+    capability: SandboxCapability::None,
 };
 
 impl OsPlatform for WindowsPlatform {
@@ -59,21 +66,80 @@ pub(crate) struct WindowsShm {
 unsafe impl Send for WindowsShm {}
 unsafe impl Sync for WindowsShm {}
 
-fn to_wide_name(name: &str) -> Vec<u16> {
-    let prefixed = if name.starts_with("Local\\") || name.starts_with("Global\\") {
-        name.to_string()
-    } else {
-        format!("Local\\{name}")
-    };
-    OsStr::new(&prefixed)
+/// Validate and normalize a `Local\` shared memory name (disallow `Global\` and arbitrary backslashes).
+fn to_wide_name(name: &str) -> Result<Vec<u16>, ShmError> {
+    let bare = name.strip_prefix("Local\\").unwrap_or(name);
+    if bare.is_empty()
+        || bare.len() > 200
+        || bare.contains('\\')
+        || bare.contains('/')
+        || bare.contains('\0')
+        || name.starts_with("Global\\")
+    {
+        return Err(ShmError::InvalidName(name.to_string()));
+    }
+    let prefixed = format!("Local\\{bare}");
+    Ok(OsStr::new(&prefixed)
         .encode_wide()
         .chain(std::iter::once(0))
-        .collect()
+        .collect())
+}
+
+/// Owned wrapper for a Win32 owner-only security descriptor created from SDDL.
+struct OwnerOnlySd {
+    sd: PSECURITY_DESCRIPTOR,
+}
+
+impl OwnerOnlySd {
+    fn new() -> Result<Self, ShmError> {
+        // Protected DACL granting Generic All only to the Creator Owner (OW).
+        let sddl: Vec<u16> = OsStr::new("D:P(A;;GA;;;OW)")
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
+        let ok = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl.as_ptr(),
+                SDDL_REVISION_1,
+                &mut sd,
+                ptr::null_mut(),
+            )
+        };
+        if ok == 0 || sd.is_null() {
+            return Err(ShmError::Os {
+                op: "ConvertStringSecurityDescriptorToSecurityDescriptorW",
+                source: io::Error::last_os_error(),
+            });
+        }
+        Ok(Self { sd })
+    }
+
+    fn as_security_attributes(&self) -> SECURITY_ATTRIBUTES {
+        SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: self.sd,
+            bInheritHandle: 0,
+        }
+    }
+}
+
+impl Drop for OwnerOnlySd {
+    fn drop(&mut self) {
+        if !self.sd.is_null() {
+            unsafe {
+                LocalFree(self.sd);
+            }
+        }
+    }
 }
 
 impl WindowsShm {
     pub(crate) fn create(name: &str, size: usize) -> Result<Self, ShmError> {
-        let wide = to_wide_name(name);
+        let wide = to_wide_name(name)?;
+        let owner_sd = OwnerOnlySd::new()?;
+        let sa = owner_sd.as_security_attributes();
+
         let size_u64 = size as u64;
         let max_high = (size_u64 >> 32) as u32;
         let max_low = (size_u64 & 0xFFFF_FFFF) as u32;
@@ -81,7 +147,7 @@ impl WindowsShm {
         let handle = unsafe {
             CreateFileMappingW(
                 INVALID_HANDLE_VALUE,
-                ptr::null(),
+                &sa,
                 PAGE_READWRITE,
                 max_high,
                 max_low,
@@ -92,6 +158,16 @@ impl WindowsShm {
             return Err(ShmError::Os {
                 op: "CreateFileMappingW",
                 source: io::Error::last_os_error(),
+            });
+        }
+        if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+            unsafe { CloseHandle(handle) };
+            return Err(ShmError::Os {
+                op: "CreateFileMappingW",
+                source: io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    format!("shared memory `{name}` already exists"),
+                ),
             });
         }
 
@@ -113,7 +189,7 @@ impl WindowsShm {
     }
 
     pub(crate) fn open(name: &str, size: usize) -> Result<Self, ShmError> {
-        let wide = to_wide_name(name);
+        let wide = to_wide_name(name)?;
         let handle = unsafe { OpenFileMappingW(FILE_MAP_ALL_ACCESS, 0, wide.as_ptr()) };
         if handle.is_null() {
             return Err(ShmError::Os {
@@ -143,12 +219,12 @@ impl WindowsShm {
         self.len
     }
 
-    pub(crate) fn as_slice(&self) -> &[u8] {
-        unsafe { slice::from_raw_parts(self.ptr.as_ptr(), self.len) }
+    pub(crate) fn as_ptr(&self) -> *const u8 {
+        self.ptr.as_ptr()
     }
 
-    pub(crate) fn as_mut_slice(&mut self) -> &mut [u8] {
-        unsafe { slice::from_raw_parts_mut(self.ptr.as_ptr(), self.len) }
+    pub(crate) fn as_mut_ptr(&mut self) -> *mut u8 {
+        self.ptr.as_ptr()
     }
 }
 

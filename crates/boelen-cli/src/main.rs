@@ -46,6 +46,9 @@ enum Commands {
         /// Build with release optimizations
         #[arg(long)]
         release: bool,
+        /// Allow building/running when types.lock sets mode="enforce" without kernel sandboxing
+        #[arg(long)]
+        allow_unsandboxed_py: bool,
     },
     /// Replay a recorded epoch crash snapshot (Phase 4)
     Replay {
@@ -67,7 +70,10 @@ fn main() -> Result<()> {
         Commands::Init { name } => commands::init::run(&name),
         Commands::Dev { host, port } => commands::dev::run(&host, port),
         Commands::Add { package } => commands::add::run(&package),
-        Commands::Build { release } => commands::build::run(release),
+        Commands::Build {
+            release,
+            allow_unsandboxed_py,
+        } => commands::build::run(release, allow_unsandboxed_py),
         Commands::Replay { id } => commands::replay::run(&id),
     }
 }

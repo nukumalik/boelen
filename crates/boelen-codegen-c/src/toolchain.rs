@@ -65,13 +65,22 @@ pub fn detect_compiler() -> Result<CCompiler, ToolchainError> {
             bin,
         });
     }
-    if let Some(bin) = find_on_path("cl", &[]) {
+    if let Some(bin) = find_on_path("cl", &["/?"]) {
         return Ok(CCompiler {
             kind: CCompilerKind::Msvc,
             bin,
         });
     }
     Err(ToolchainError::NoCompilerFound)
+}
+
+fn safe_compiler_path(path: &Path, is_msvc: bool) -> PathBuf {
+    let s = path.to_string_lossy();
+    if s.starts_with('-') || (is_msvc && s.starts_with('/')) {
+        PathBuf::from(".").join(path)
+    } else {
+        path.to_path_buf()
+    }
 }
 
 /// Compile a generated C11 file into a native executable.
@@ -82,6 +91,10 @@ pub fn compile_c_to_binary(
     output_bin: &Path,
     release: bool,
 ) -> Result<(), ToolchainError> {
+    let is_msvc = compiler.kind == CCompilerKind::Msvc;
+    let c_file = safe_compiler_path(c_file, is_msvc);
+    let include_dir = safe_compiler_path(include_dir, is_msvc);
+    let output_bin = safe_compiler_path(output_bin, is_msvc);
     let mut cmd = Command::new(&compiler.bin);
     match compiler.kind {
         CCompilerKind::ZigCc => {
