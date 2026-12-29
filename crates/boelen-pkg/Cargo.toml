@@ -7,3 +7,4 @@ license.workspace = true
 [dependencies]
 boelen-manifest.workspace = true
 boelen-platform.workspace = true
+thiserror.workspace = true

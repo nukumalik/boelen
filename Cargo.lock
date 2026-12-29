@@ -220,6 +220,7 @@ version = "0.1.0"
 dependencies = [
  "boelen-manifest",
  "boelen-platform",
+ "thiserror",
 ]
 
 [[package]]
@@ -238,6 +239,7 @@ dependencies = [
  "boelen-manifest",
  "boelen-platform",
  "boelen-rt",
+ "thiserror",
 ]
 
 [[package]]

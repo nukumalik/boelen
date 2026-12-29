@@ -159,43 +159,43 @@ This document breaks [plan.md](./plan.md) into atomic tasks ready to be executed
 
 ## Phase 3 — `@py` Escape Hatch, Zero-Copy SHM, Auto-Shim & Loop-Inversion
 
-- [ ] **F3-01** `[M]` Implement byte-level **`BoelenMailDesc` (64 bytes, cache-line-aligned)** + lock-free mailbox ring buffer (priority lanes & backpressure) in `boelen-rt`.
+- [x] **F3-01** `[M]` Implement byte-level **`BoelenMailDesc` (64 bytes, cache-line-aligned)** + lock-free mailbox ring buffer (priority lanes & backpressure) in `boelen-rt`.
   - **Depends:** F2-01, F0-05
   - **Target:** `crates/boelen-rt/src/mailbox.rs`
   - **AC:** `size_of::<BoelenMailDesc>() == 64` & `align_of::<BoelenMailDesc>() == 64`; MPSC/SPMC concurrency tests pass.
   - **Verify:** `cargo test -p boelen-rt -- mailbox`
 
-- [ ] **F3-02** `[M]` Implement cross-OS `WorkerSupervisor` (Linux `pidfd`/`SIGKILL`, macOS `kqueue`/`SIGKILL`, Windows Job Objects/`TerminateProcess`) + **warm spare pool** + **circuit breaker** (3× crashes).
+- [x] **F3-02** `[M]` Implement cross-OS `WorkerSupervisor` (Linux `pidfd`/`SIGKILL`, macOS `kqueue`/`SIGKILL`, Windows Job Objects/`TerminateProcess`) + **warm spare pool** + **circuit breaker** (3× crashes).
   - **Depends:** F0-05, F3-01
   - **Target:** `crates/boelen-pybridge/src/{supervisor.rs,pool.rs,breaker.rs}`
   - **AC:** Killing a worker while `CLAIMED` transitions the slot to `CRASHED`, returns a structured error to Tokio, and activates a warm spare in `< 50 ms`.
   - **Verify:** `cargo test -p boelen-pybridge -- crash_recovery`
 
-- [ ] **F3-03** `[L]` Implement **Arrow IPC & DLPack Zero-Copy SHM** between Rust `boelen-pybridge` and `runtime/py_worker/worker.py`.
+- [x] **F3-03** `[L]` Implement **Arrow IPC & DLPack Zero-Copy SHM** between Rust `boelen-pybridge` and `runtime/py_worker/worker.py`.
   - **Depends:** F3-01, F3-02
   - **Target:** `crates/boelen-pybridge/src/shm_ipc.rs`, `runtime/py_worker/{worker.py,shm_codec.py}`
   - **AC:** Passes `DataFrame`/`Tensor` via `mmap` / `CreateFileMappingW` without JSON serialization; 64-byte descriptor roundtrip `< 100 µs`.
   - **Verify:** `cargo test -p boelen-pybridge -- arrow_zero_copy`
 
-- [ ] **F3-04** `[M]` Implement automatic **Graph Splitter** (`@native` vs `@py`) in `boelen-ir` + Tier 1/2/3 classification.
+- [x] **F3-04** `[M]` Implement automatic **Graph Splitter** (`@native` vs `@py`) in `boelen-ir` + Tier 1/2/3 classification.
   - **Depends:** F1-06, F3-03
   - **Target:** `crates/boelen-ir/src/splitter.rs`
   - **AC:** Functions calling dynamic modules (`pandas`, `scipy`, `eval`) are automatically isolated into the `@py` zone and logged with reasons in `types.lock`.
   - **Verify:** `cargo test -p boelen-ir -- splitter`
 
-- [ ] **F3-05** `[M]` Implement **Auto Loop-Inversion & Speculative Batching** pass in `boelen-ir` (1× SHM crossing per batch for `@py` loops).
+- [x] **F3-05** `[M]` Implement **Auto Loop-Inversion & Speculative Batching** pass in `boelen-ir` (1× SHM crossing per batch for `@py` loops).
   - **Depends:** F3-04, F3-03
   - **Target:** `crates/boelen-ir/src/loop_inversion.rs`
   - **AC:** A 10,000-item loop calling a batchable `@py` function compresses to 1 mailbox crossing.
   - **Verify:** `cargo test -p boelen-ir -- loop_inversion`
 
-- [ ] **F3-06** `[M]` Implement **Unified Pythonic Traceback** (8-byte `trace_span` causal tracing + `.bsmap`) and **AI-Ready Compact Diagnostics**.
+- [x] **F3-06** `[M]` Implement **Unified Pythonic Traceback** (8-byte `trace_span` causal tracing + `.bsmap`) and **AI-Ready Compact Diagnostics**.
   - **Depends:** F1-08, F3-03
   - **Target:** `crates/boelen-rt/src/traceback.rs`, `crates/boelen-pybridge/src/error_map.rs`
   - **AC:** Exceptions inside `@py` workers surface as one unified `.py` traceback pointing back to the `@native` caller line.
   - **Verify:** `cargo test -p boelen-pybridge -- unified_traceback`
 
-- [ ] **F3-07** `[L]` Implement `boelen-pkg` & `boelen add <package>`: `uv` resolver + `~/.boelen/store/` content-addressed hardlink store + **Smart Native Substitution** + **Auto-Shim `.pyi`** (with AST/introspection fallback → `.boelen/stubs/<package>.pyi`).
+- [x] **F3-07** `[L]` Implement `boelen-pkg` & `boelen add <package>`: `uv` resolver + `~/.boelen/store/` content-addressed hardlink store + **Smart Native Substitution** + **Auto-Shim `.pyi`** (with AST/introspection fallback → `.boelen/stubs/<package>.pyi`).
   - **Depends:** F0-06, F0-07, F3-04
   - **Target:** `crates/boelen-pkg/src/{lib.rs,store.rs,uv.rs,substitution.rs,stub_gen.rs}`, `crates/boelen-cli/src/commands/add.rs`
   - **AC:** `boelen add pandas` locks versions in `boelen.lock`, caches in the global store, and generates typed shims.

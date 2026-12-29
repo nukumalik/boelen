@@ -66,10 +66,7 @@ fn main() -> Result<()> {
         }
         Commands::Init { name } => commands::init::run(&name),
         Commands::Dev { host, port } => commands::dev::run(&host, port),
-        Commands::Add { package } => {
-            println!("boelen add `{package}` is scheduled for Phase 3.");
-            Ok(())
-        }
+        Commands::Add { package } => commands::add::run(&package),
         Commands::Build { release } => commands::build::run(release),
         Commands::Replay { id } => {
             println!("boelen replay `{id}` is scheduled for Phase 4.");
