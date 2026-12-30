@@ -1,0 +1,112 @@
+# Reproducible fair-play benchmark topology (docs/project/benchmark-spec.md).
+#
+# Audit fixes locked in:
+# 1. Parameterized cpusets so 4-vCPU hosts / WSL2 don't fail on hardcoded 4-7:
+#      Default (8+ vCPU): SUT_CPUS=0-3  LOADGEN_CPUS=4-7
+#      Local 4-vCPU:      SUT_CPUS=0-1  LOADGEN_CPUS=2-3
+# 2. `shm_size: '256mb'` on Boelen (Docker's 64 MB default risks SIGBUS on SHM rings).
+# 3. `profiles:` so `run_all.sh` starts ONLY ONE SUT per session (zero noisy-neighbor).
+# 4. Never uses `--cpus=4` (avoids Linux CFS bandwidth throttling jitter on p99/p99.9).
+
+services:
+  boelen:
+    profiles: ["boelen"]
+    build:
+      context: ..
+      dockerfile: benches/Dockerfile.boelen
+    cpuset: "${SUT_CPUS:-0-3}"
+    mem_limit: 4g
+    shm_size: "256mb"
+    environment:
+      BENCH_MODE: "${BENCH_MODE:-s1}"
+      PY_WORKERS: "${PY_WORKERS:-2}"
+      TOKIO_WORKER_THREADS: "${TOKIO_WORKER_THREADS:-2}"
+      JWT_SECRET: "${JWT_SECRET:-boelen-bench-secret-do-not-use-in-prod}"
+    ports:
+      - "8000:8000"
+
+  uvicorn:
+    profiles: ["uvicorn"]
+    build:
+      context: ..
+      dockerfile: benches/Dockerfile.python
+    cpuset: "${SUT_CPUS:-0-3}"
+    mem_limit: 4g
+    environment:
+      JWT_SECRET: "${JWT_SECRET:-boelen-bench-secret-do-not-use-in-prod}"
+    command:
+      [
+        "uvicorn",
+        "app_fastapi:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+        "--workers",
+        "${PY_ASGI_WORKERS:-4}",
+        "--loop",
+        "uvloop",
+        "--log-level",
+        "error",
+      ]
+    ports:
+      - "8000:8000"
+
+  granian:
+    profiles: ["granian", "nginx-granian", "granian-redis"]
+    build:
+      context: ..
+      dockerfile: benches/Dockerfile.python
+    cpuset: "${SUT_CPUS:-0-3}"
+    mem_limit: 4g
+    environment:
+      JWT_SECRET: "${JWT_SECRET:-boelen-bench-secret-do-not-use-in-prod}"
+      REDIS_URL: "${REDIS_URL:-}"
+    command:
+      [
+        "granian",
+        "--interface",
+        "asgi",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+        "--workers",
+        "${GRANIAN_WORKERS:-4}",
+        "--no-access-log",
+        "app_fastapi:app",
+      ]
+    ports:
+      - "8000:8000"
+
+  nginx:
+    profiles: ["nginx-granian"]
+    image: nginx:1.27-alpine
+    # Fair-play note: total SUT budget remains within ${SUT_CPUS}; see spec §1B table
+    # (1 core Nginx + 3 core Granian worker).
+    cpuset: "${NGINX_CPUS:-0}"
+    mem_limit: 1g
+    volumes:
+      - ./fixtures/nginx_edge.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - granian
+    ports:
+      - "8080:8080"
+
+  redis:
+    profiles: ["granian-redis"]
+    image: redis:7-alpine
+    # Explicitly recorded separate Redis core (multi-node reference comparison for S4).
+    cpuset: "${REDIS_CPUS:-4}"
+    mem_limit: 1g
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "6379:6379"
+
+  k6:
+    profiles: ["loadgen"]
+    image: grafana/k6:0.54.0
+    cpuset: "${LOADGEN_CPUS:-4-7}"
+    volumes:
+      - ./workloads:/workloads:ro
+      - ./results:/results

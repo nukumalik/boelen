@@ -31,6 +31,31 @@ python -m pip install tiktoken fastapi uvicorn psutil
 # Plus compiler C11 (clang / gcc / zig) dan load generator (oha / wrk)
 ```
 
+## 5-Scenario Fair-Play Suite (`docs/project/benchmark-spec.md`)
+
+Harness berdampingan dengan `benches/harness/` lama (tanpa mengubah `.github/workflows/bench.yml`):
+
+- `benches/run_all.sh` — orkestrator CPU pinning, warm-up 15s, measurement 60s, 3x repetisi, output JSON ke `benches/results/<scenario>/<timestamp>.json`.
+- `benches/docker-compose.yml` — isolasi SUT via `profiles:` (`boelen`, `uvicorn`, `granian`, `nginx-granian`, `granian-redis`, `loadgen`), `shm_size: "256mb"` pada Boelen, dan `cpuset` terparameterisasi (`SUT_CPUS`, `LOADGEN_CPUS`).
+- `crates/boelen-http/examples/bench_server.rs` — *thin wrapper* di atas modul publik `boelen-http` (`edge_guard_middleware`, `SurrogateCache`, `ShmInvalidationBus`, `AsgiBridge` → `runtime/py_worker/asgi_host.py`). Selalu dikompilasi dengan `--release` pada `Dockerfile.boelen`.
+- `benches/workloads/s3_chunked_verifier.py` — companion raw-socket verifier untuk mengirim `Transfer-Encoding: chunked` nyata **tanpa** `Content-Length` (karena `k6` / Go `net/http` otomatis menambahkan `Content-Length`).
+- `benches/workloads/s4_stampede.js` — pengecekan *read-your-writes* deterministik di dalam VU yang sama (`version >= committedVersion`) untuk memverifikasi `stale_reads == 0`.
+- `benches/fixtures/compute_kernels/` — 5 kernel S5 (Pure Python, Boelen `@native(in_process=True)` C11 `.so`/`.dll`, Cython, mypyc, PyO3+maturin) + runner `run_s5.py`.
+
+```bash
+# Default host 8+ vCPU (SUT: 0-3, loadgen: 4-7)
+./benches/run_all.sh s1 boelen
+./benches/run_all.sh s2 boelen
+./benches/run_all.sh s3 nginx-granian
+./benches/run_all.sh s4 boelen
+
+# Host lokal 4 vCPU (mis. WSL2)
+SUT_CPUS=0-1 LOADGEN_CPUS=2-3 ./benches/run_all.sh s1 boelen
+
+# Skenario 5 (jalan langsung di lokal tanpa Docker)
+python benches/fixtures/compute_kernels/run_s5.py
+```
+
 ## Latest Results
 
 <!-- BENCH:START -->

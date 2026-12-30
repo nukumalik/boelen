@@ -1,0 +1,89 @@
+{
+  "scenario": "s5_compute_in_process",
+  "timestamp_utc": "2026-12-30T04:01:40.824782+00:00",
+  "commit_sha": "c3e46e9",
+  "command": "benches/fixtures/compute_kernels/run_s5.py --n 10000 --warmup 5 --iters 50 --runs 3 --gil-duration 1.0",
+  "environment": {
+    "os": "Windows",
+    "os_release": "11",
+    "arch": "AMD64",
+    "cpu_count": 12,
+    "python_version": "3.15.3 (tags/v3.15.3:3c3c05e, Dec  8 2026, 12:38:11) [MSC v.1952 64 bit (AMD64)]"
+  },
+  "params": {
+    "n": 10000,
+    "warmup": 5,
+    "iters": 50,
+    "runs": 3,
+    "gil_duration_s": 1.0
+  },
+  "kernels": {
+    "pure_python": {
+      "status": "OK",
+      "array_d": {
+        "ns_per_call_median": 2608420.0,
+        "ns_per_call_min": 1590334.0,
+        "ns_per_call_max": 2642754.0,
+        "checksum": 3697500.0,
+        "iters_per_run": 50,
+        "runs": 3
+      },
+      "list_float": {
+        "ns_per_call_median": 1040854.0,
+        "ns_per_call_min": 987208.0,
+        "ns_per_call_max": 1077300.0,
+        "checksum": 3697500.0,
+        "iters_per_run": 50,
+        "runs": 3
+      },
+      "concurrent_ping": {
+        "compute_threads": 2,
+        "compute_ops_total": 663,
+        "ping_jitter_p50_us": 30805.6,
+        "ping_jitter_p95_us": 76483.06,
+        "ping_jitter_p99_us": 88147.73,
+        "ping_samples": 25
+      }
+    },
+    "boelen_native_c11": {
+      "status": "OK",
+      "compiler": "C:\\Users\\nukum\\AppData\\Local\\Microsoft\\WinGet\\Packages\\BrechtSanders.WinLibs.POSIX.UCRT_Microsoft.Winget.Source_8wekyb3d8bbwe\\mingw64\\bin\\gcc.EXE",
+      "array_d": {
+        "ns_per_call_median": 15960.0,
+        "ns_per_call_min": 15016.0,
+        "ns_per_call_max": 19100.0,
+        "checksum": 3697500.0,
+        "iters_per_run": 50,
+        "runs": 3
+      },
+      "list_float": {
+        "ns_per_call_median": 15999444.0,
+        "ns_per_call_min": 15281940.0,
+        "ns_per_call_max": 16621274.0,
+        "checksum": 3697500.0,
+        "iters_per_run": 50,
+        "runs": 3
+      },
+      "concurrent_ping": {
+        "compute_threads": 2,
+        "compute_ops_total": 50127,
+        "ping_jitter_p50_us": 573.85,
+        "ping_jitter_p95_us": 2481.51,
+        "ping_jitter_p99_us": 4690.48,
+        "ping_samples": 548
+      }
+    },
+    "cython": {
+      "status": "SKIPPED",
+      "reason": "module 'kernel_cython' not built/installed"
+    },
+    "mypyc": {
+      "status": "SKIPPED",
+      "reason": "kernel_mypyc is not compiled with mypyc (.so/.pyd missing)"
+    },
+    "pyo3_maturin": {
+      "status": "SKIPPED",
+      "reason": "module 'boelen_s5_pyo3' not built/installed"
+    }
+  }
+}

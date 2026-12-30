@@ -1,0 +1,9 @@
+# Python SUT image for Uvicorn (+uvloop), Granian, and Granian + Redis.
+FROM python:3.12-slim-bookworm
+
+WORKDIR /app
+RUN pip install --no-cache-dir --upgrade pip \
+    fastapi uvicorn uvloop granian redis
+
+COPY benches/fixtures/app_fastapi.py /app/app_fastapi.py
+EXPOSE 8000

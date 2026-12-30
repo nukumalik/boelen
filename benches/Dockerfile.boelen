@@ -1,0 +1,29 @@
+# Boelen benchmark SUT image — ALWAYS built with `--release`.
+FROM rust:1.85-slim-bookworm AS builder
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential clang pkg-config python3 && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+COPY . .
+
+# Record exact optimization profile via environment args (default: Cargo release profile).
+ARG RUSTFLAGS=""
+ARG CARGO_PROFILE_RELEASE_LTO=""
+ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS=""
+
+ENV RUSTFLAGS="${RUSTFLAGS}"
+RUN cargo build --release -p boelen-http --example bench_server
+
+FROM python:3.12-slim-bookworm
+WORKDIR /app
+COPY --from=builder /src/target/release/examples/bench_server /usr/local/bin/bench_server
+COPY runtime/py_worker /app/runtime/py_worker
+COPY benches/fixtures /app/benches/fixtures
+
+ENV BENCH_MODE=s1
+ENV PY_WORKERS=2
+ENV TOKIO_WORKER_THREADS=2
+
+EXPOSE 8000
+CMD ["sh", "-c", "bench_server --mode ${BENCH_MODE} --host 0.0.0.0 --port 8000 --python python3 --asgi-script /app/runtime/py_worker/asgi_host.py --app builtin:demo --py-workers ${PY_WORKERS}"]
