@@ -2,6 +2,7 @@
 //! zero-copy Arrow/DLPack SHM, unified traceback mapping, and Capability Lock enforcement (Phases 3 & 4).
 
 pub mod advise;
+pub mod advise_pipeline;
 pub mod breaker;
 pub mod edge_meta;
 pub mod error_map;
@@ -14,6 +15,10 @@ pub mod supervisor;
 pub use advise::{
     MIN_SAMPLES_FOR_ADVICE, RouteAdvice, RouteClass, RouteTimingSample, SamplingConfig,
     TelemetryDump, analyze_samples,
+};
+pub use advise_pipeline::{
+    CandidateSourceInfo, MigrationDecision, MigrationStatus, RuntimeTypeObservation,
+    evaluate_candidate, run_advise_pipeline,
 };
 pub use breaker::{BreakerState, CircuitBreaker};
 pub use edge_meta::{

@@ -4,7 +4,11 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use boelen_pybridge::{RouteAdvice, TelemetryDump, analyze_samples};
+use boelen_pybridge::{
+    CandidateSourceInfo, MigrationDecision, MigrationStatus, RouteAdvice, TelemetryDump,
+    analyze_samples, run_advise_pipeline,
+};
+use std::collections::BTreeMap;
 
 /// Format a human-readable table of ADR-06 route recommendations.
 pub fn format_advice(advice: &[RouteAdvice]) -> String {
@@ -34,6 +38,29 @@ pub fn format_advice(advice: &[RouteAdvice]) -> String {
     out
 }
 
+/// Format Profile-First, AST-Second migration status lines.
+pub fn format_migration_decisions(decisions: &[MigrationDecision]) -> String {
+    if decisions.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("\nProfile-First, AST-Second Decisions:\n");
+    for d in decisions {
+        let label = match d.status {
+            MigrationStatus::ReadyRouteNative => "READY_ROUTE_NATIVE",
+            MigrationStatus::ReadyInProcessNative => "READY_IN_PROCESS_NATIVE",
+            MigrationStatus::BlockedWithReason => "BLOCKED_WITH_REASON",
+        };
+        out.push_str(&format!(
+            "  - {:<24} {}  ({})\n",
+            d.route_name, label, d.reason
+        ));
+        for w in &d.warnings {
+            out.push_str(&format!("      [WARN] {w}\n"));
+        }
+    }
+    out
+}
+
 pub fn run(input: &str, json_out: bool, record: bool) -> Result<()> {
     if record {
         println!(
@@ -52,10 +79,13 @@ pub fn run(input: &str, json_out: bool, record: bool) -> Result<()> {
     let dump: TelemetryDump = serde_json::from_str(&raw)
         .with_context(|| format!("failed to parse telemetry dump JSON at `{input}`"))?;
     let advice = analyze_samples(&dump.samples, &dump.route_names);
+    let empty_sources: BTreeMap<u32, CandidateSourceInfo> = BTreeMap::new();
+    let decisions = run_advise_pipeline(&advice, &empty_sources);
     if json_out {
         println!("{}", serde_json::to_string_pretty(&advice)?);
     } else {
         print!("{}", format_advice(&advice));
+        print!("{}", format_migration_decisions(&decisions));
     }
     Ok(())
 }

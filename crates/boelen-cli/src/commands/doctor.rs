@@ -59,6 +59,38 @@ fn probe_first(candidates: &[(&'static str, &[&str])]) -> (&'static str, Option<
     (candidates[0].0, None)
 }
 
+/// Detect Python CORS middleware declarations that conflict with `MiddlewareOwner::Edge`.
+pub fn detect_duplicate_cors_in_source(source: &str) -> bool {
+    const MARKERS: &[&str] = &["CORSMiddleware", "flask_cors", "corsheaders"];
+    MARKERS.iter().any(|m| source.contains(m))
+}
+
+/// Scan the current directory's top-level Python files for potential duplicate CORS middleware.
+fn warn_if_duplicate_cors() {
+    let Ok(entries) = std::fs::read_dir(".") else {
+        return;
+    };
+    let mut hits = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) == Some("py")
+            && let Ok(content) = std::fs::read_to_string(&path)
+            && detect_duplicate_cors_in_source(&content)
+        {
+            hits.push(path.display().to_string());
+        }
+    }
+    if !hits.is_empty() {
+        println!(
+            "  [WARN]    Edge CORS parity active (MiddlewareOwner::Edge), but @py files configure CORS: {}",
+            hits.join(", ")
+        );
+        println!(
+            "            boelen-http strips duplicate Access-Control-* headers, but removing @py CORS middleware is recommended."
+        );
+    }
+}
+
 pub fn run(perf: bool) -> Result<i32> {
     if perf {
         let sample = [HeatMapEntry {
@@ -177,6 +209,7 @@ pub fn run(perf: bool) -> Result<i32> {
     println!(
         "  InvalidationBus    : ShmInvalidationBus (single-node default; use Redis/PG adapter for >1 node, ADR-03)"
     );
+    warn_if_duplicate_cors();
 
     println!();
     if all_ok {
@@ -208,5 +241,18 @@ mod tests {
         ]);
         assert!(out.contains("1. app.ml.slow"));
         assert!(out.contains("120 ms"));
+    }
+
+    #[test]
+    fn detects_duplicate_cors_middleware_in_py() {
+        assert!(detect_duplicate_cors_in_source(
+            "from fastapi.middleware.cors import CORSMiddleware"
+        ));
+        assert!(detect_duplicate_cors_in_source(
+            "from flask_cors import CORS"
+        ));
+        assert!(!detect_duplicate_cors_in_source(
+            "from fastapi import FastAPI"
+        ));
     }
 }

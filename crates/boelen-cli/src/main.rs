@@ -30,6 +30,18 @@ enum Commands {
         #[arg(long, default_value_t = 8000)]
         port: u16,
     },
+    /// Run the Day-1 production edge server (`boelen-http` + Unified Edge Middleware)
+    Serve {
+        /// Bind address
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        /// Bind port
+        #[arg(long, default_value_t = 8000)]
+        port: u16,
+        /// Allowed CORS origin (repeatable; managed centrally at the edge)
+        #[arg(long)]
+        cors_origin: Vec<String>,
+    },
     /// Add a dependency via uv / native substitution (Phase 3)
     Add {
         /// Package name to add
@@ -81,6 +93,11 @@ fn main() -> Result<()> {
         }
         Commands::Init { name } => commands::init::run(&name),
         Commands::Dev { host, port } => commands::dev::run(&host, port),
+        Commands::Serve {
+            host,
+            port,
+            cors_origin,
+        } => commands::serve::run(&host, port, cors_origin),
         Commands::Add { package } => commands::add::run(&package),
         Commands::Build {
             release,

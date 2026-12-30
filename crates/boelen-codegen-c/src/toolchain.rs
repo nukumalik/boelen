@@ -158,6 +158,117 @@ fn build_compile_args(
     args
 }
 
+/// Return the platform shared-library extension (`dll`, `dylib`, or `so`).
+pub fn shared_lib_extension() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "dll"
+    } else if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    }
+}
+
+fn build_shared_lib_args(
+    kind: CCompilerKind,
+    c_file: &Path,
+    include_dir: &Path,
+    output_lib: &Path,
+    release: bool,
+    link_libm: bool,
+) -> Vec<OsString> {
+    let mut args = Vec::new();
+    match kind {
+        CCompilerKind::ZigCc => {
+            args.push(OsString::from("cc"));
+            args.push(OsString::from("-std=c11"));
+            args.push(OsString::from("-shared"));
+            args.push(OsString::from("-fPIC"));
+            args.push(OsString::from("-Wall"));
+            args.push(OsString::from("-Wextra"));
+            args.push(OsString::from("-DBOELEN_RT_STANDALONE"));
+            args.push(OsString::from("-DBOELEN_SHARED_LIB"));
+            args.push(OsString::from(if release { "-O3" } else { "-O0" }));
+            args.push(OsString::from("-I"));
+            args.push(include_dir.as_os_str().to_os_string());
+            args.push(c_file.as_os_str().to_os_string());
+            args.push(OsString::from("-o"));
+            args.push(output_lib.as_os_str().to_os_string());
+        }
+        CCompilerKind::Clang | CCompilerKind::Gcc => {
+            args.push(OsString::from("-std=c11"));
+            args.push(OsString::from("-shared"));
+            if !cfg!(target_os = "windows") {
+                args.push(OsString::from("-fPIC"));
+            }
+            args.push(OsString::from("-Wall"));
+            args.push(OsString::from("-Wextra"));
+            args.push(OsString::from("-DBOELEN_RT_STANDALONE"));
+            args.push(OsString::from("-DBOELEN_SHARED_LIB"));
+            args.push(OsString::from(if release { "-O3" } else { "-O0" }));
+            args.push(OsString::from("-I"));
+            args.push(include_dir.as_os_str().to_os_string());
+            args.push(c_file.as_os_str().to_os_string());
+            if link_libm {
+                args.push(OsString::from("-lm"));
+            }
+            args.push(OsString::from("-o"));
+            args.push(output_lib.as_os_str().to_os_string());
+        }
+        CCompilerKind::Msvc => {
+            args.push(OsString::from("/std:c11"));
+            args.push(OsString::from("/LD"));
+            args.push(OsString::from("/W4"));
+            args.push(OsString::from("/DBOELEN_RT_STANDALONE"));
+            args.push(OsString::from("/DBOELEN_SHARED_LIB"));
+            args.push(OsString::from(if release { "/O2" } else { "/Od" }));
+            args.push(OsString::from(format!("/I{}", include_dir.display())));
+            args.push(c_file.as_os_str().to_os_string());
+            args.push(OsString::from(format!("/Fe:{}", output_lib.display())));
+        }
+    }
+    args
+}
+
+/// Compile a generated C11 file into an in-process shared library (`.so`/`.dylib`/`.dll`).
+pub fn compile_c_to_shared_lib(
+    compiler: &CCompiler,
+    c_file: &Path,
+    include_dir: &Path,
+    output_lib: &Path,
+    release: bool,
+) -> Result<(), ToolchainError> {
+    let is_msvc = compiler.kind == CCompilerKind::Msvc;
+    let c_file = safe_compiler_path(c_file, is_msvc);
+    let include_dir = safe_compiler_path(include_dir, is_msvc);
+    let output_lib = safe_compiler_path(output_lib, is_msvc);
+    let link_libm = match compiler.kind {
+        CCompilerKind::Clang | CCompilerKind::Gcc => {
+            let triple = query_target_triple(&compiler.bin);
+            needs_libm(triple.as_deref(), cfg!(target_os = "windows"))
+        }
+        CCompilerKind::ZigCc | CCompilerKind::Msvc => false,
+    };
+    let args = build_shared_lib_args(
+        compiler.kind,
+        &c_file,
+        &include_dir,
+        &output_lib,
+        release,
+        link_libm,
+    );
+    let mut cmd = Command::new(&compiler.bin);
+    cmd.args(args);
+
+    let output = cmd.output()?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        return Err(ToolchainError::CompileFailed(format!("{stdout}{stderr}")));
+    }
+    Ok(())
+}
+
 /// Compile a generated C11 file into a native executable.
 pub fn compile_c_to_binary(
     compiler: &CCompiler,

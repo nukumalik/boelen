@@ -7,6 +7,8 @@ pub mod fastpath;
 pub mod hotswap;
 pub mod json;
 pub mod middleware;
+pub mod parity_edge;
+pub mod parity_sampler;
 pub mod router;
 pub mod server;
 
@@ -30,5 +32,13 @@ pub use fastpath::{
 pub use hotswap::{HotSwapSlot, RouteGeneration};
 pub use json::{CheckoutRequest, CheckoutResponse, calc_total};
 pub use middleware::{MiddlewareConfig, RateLimiter};
+pub use parity_edge::{
+    CorsConfig, EdgeMiddlewarePolicy, EdgeRequestContext, MiddlewareOwner, RouteMatcher,
+    RouteTarget, UnifiedRouteTable, finalize_edge_response, generate_request_id,
+    generate_traceparent, is_valid_traceparent, prepare_edge_context, strip_cors_headers,
+};
+pub use parity_sampler::{
+    ParityMismatchRecord, ParitySampleItem, ParitySampler, ParitySamplerConfig, sha256_hex,
+};
 pub use router::{AppState, build_router, build_spec_checkout_router};
 pub use server::serve;
