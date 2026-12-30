@@ -1,0 +1,129 @@
+name: Benchmark Suite (5-Scenario Fair-Play)
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: "Scenario to run"
+        type: choice
+        required: true
+        default: "all"
+        options:
+          - all
+          - s1
+          - s2
+          - s3
+          - s4
+          - s5
+      sut:
+        description: "System Under Test"
+        type: choice
+        required: true
+        default: "boelen"
+        options:
+          - boelen
+          - uvicorn
+          - granian
+          - nginx-granian
+          - granian-redis
+      warmup:
+        description: "Warm-up duration per run"
+        type: string
+        required: false
+        default: "15s"
+      duration:
+        description: "Measurement duration per run"
+        type: string
+        required: false
+        default: "60s"
+      reps:
+        description: "Number of repetitions"
+        type: string
+        required: false
+        default: "3"
+      rate:
+        description: "Target open-loop arrival rate (RPS)"
+        type: string
+        required: false
+        default: "500"
+
+jobs:
+  bench-suite:
+    name: Fair-Play Suite (${{ inputs.scenario }} / ${{ inputs.sut }})
+    # Separated from routine CI to avoid noisy-neighbor interference.
+    # For publishable 4+4 vCPU results, run on a dedicated self-hosted runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Ensure C11 compiler for S5
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang curl
+          clang --version
+
+      - name: Detect CPU topology and assign disjoint cpusets
+        id: cpuset
+        shell: bash
+        run: |
+          NCPUS="$(nproc)"
+          echo "Detected ${NCPUS} vCPUs"
+          if [ "${NCPUS}" -ge 8 ]; then
+            echo "sut_cpus=0-3" >> "$GITHUB_OUTPUT"
+            echo "loadgen_cpus=4-7" >> "$GITHUB_OUTPUT"
+          elif [ "${NCPUS}" -ge 4 ]; then
+            echo "sut_cpus=0-1" >> "$GITHUB_OUTPUT"
+            echo "loadgen_cpus=2-3" >> "$GITHUB_OUTPUT"
+          elif [ "${NCPUS}" -ge 2 ]; then
+            echo "sut_cpus=0" >> "$GITHUB_OUTPUT"
+            echo "loadgen_cpus=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "sut_cpus=0" >> "$GITHUB_OUTPUT"
+            echo "loadgen_cpus=0" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run 5-scenario fair-play benchmark suite
+        shell: bash
+        env:
+          SUT_CPUS: ${{ steps.cpuset.outputs.sut_cpus }}
+          LOADGEN_CPUS: ${{ steps.cpuset.outputs.loadgen_cpus }}
+          WARMUP: ${{ inputs.warmup }}
+          DURATION: ${{ inputs.duration }}
+          REPS: ${{ inputs.reps }}
+          RATE: ${{ inputs.rate }}
+        run: |
+          chmod +x benches/run_all.sh
+          ./benches/run_all.sh "${{ inputs.scenario }}" "${{ inputs.sut }}"
+
+      - name: Publish summary to GitHub Step Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Boelen Fair-Play Benchmark Suite"
+            echo "- Scenario: \`${{ inputs.scenario }}\`"
+            echo "- SUT: \`${{ inputs.sut }}\`"
+            echo "- SUT cpuset: \`${{ steps.cpuset.outputs.sut_cpus }}\`"
+            echo "- Loadgen cpuset: \`${{ steps.cpuset.outputs.loadgen_cpus }}\`"
+            echo "- Cycle: warm-up \`${{ inputs.warmup }}\`, measure \`${{ inputs.duration }}\`, reps \`${{ inputs.reps }}\`, rate \`${{ inputs.rate }}\` RPS"
+            echo ""
+            echo "### Generated Artifacts"
+            find benches/results -type f -name '*.json' | sort | sed 's/^/- `/' | sed 's/$/`/'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload benchmark results artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-suite-${{ inputs.scenario }}-${{ inputs.sut }}
+          path: benches/results/**
+          retention-days: 30
