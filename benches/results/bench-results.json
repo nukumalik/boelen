@@ -1,28 +1,28 @@
 {
   "schema_version": "1.0",
-  "mode": "smoke",
-  "commit_sha": "20d1ad2",
+  "mode": "full",
+  "commit_sha": "ff65126",
   "os": "Windows",
   "os_release": "11",
   "arch": "AMD64",
   "cpu_count": 12,
   "python_version": "3.15.3",
-  "timestamp_utc": "2026-12-29T09:49:53.187528+00:00",
+  "timestamp_utc": "2026-12-29T10:40:41.838956+00:00",
   "tools": {
     "c11_compiler": null,
     "oha": null,
     "wrk": null,
     "cargo": "C:\\Users\\nukum\\.cargo\\bin\\cargo.EXE",
     "strip": null,
-    "tiktoken": false,
-    "psutil": false,
-    "fastapi": false,
-    "uvicorn": false
+    "tiktoken": true,
+    "psutil": true,
+    "fastapi": true,
+    "uvicorn": true
   },
   "summary": {
-    "pass": 3,
-    "fail": 1,
-    "skipped": 6
+    "pass": 4,
+    "fail": 2,
+    "skipped": 4
   },
   "benchmarks": [
     {
@@ -30,18 +30,18 @@
       "name": "Cold Start (@native API & CLI)",
       "target": "< 40 ms",
       "status": "FAIL",
-      "reason": "median 513.09 ms >= 40 ms (binary=boelen.exe, path=debug)",
+      "reason": "median 519.76 ms >= 40 ms (binary=boelen.exe, path=release)",
       "metrics": {
-        "binary": "target\\debug\\boelen.exe",
-        "warmup": 2,
+        "binary": "target\\release\\boelen.exe",
+        "warmup": 5,
         "latency_ms": {
-          "iterations": 5.0,
-          "min": 512.9991,
-          "mean": 513.74,
-          "median": 513.0932,
-          "p95": 515.0292,
-          "p99": 515.1642,
-          "max": 515.198
+          "iterations": 20.0,
+          "min": 511.406,
+          "mean": 520.8937,
+          "median": 519.7649,
+          "p95": 530.2605,
+          "p99": 531.3054,
+          "max": 531.5666
         }
       }
     },
@@ -52,27 +52,59 @@
       "status": "PASS",
       "reason": "",
       "metrics": {
-        "binary": "target\\debug\\boelen.exe",
-        "warmup_requests": 100,
-        "idle_rss_mb": 9.312,
-        "post_warmup_rss_mb": 9.672
+        "binary": "target\\release\\boelen.exe",
+        "warmup_requests": 1000,
+        "idle_rss_mb": 6.344,
+        "post_warmup_rss_mb": 6.547
       }
     },
     {
       "id": "ram_under_load",
       "name": "RAM Under Load (Epoch Arena)",
       "target": "flat RSS drift (< 5 MB)",
-      "status": "SKIPPED",
-      "reason": "skipped in smoke mode (run with --mode ci or --mode full)",
-      "metrics": {}
+      "status": "PASS",
+      "reason": "",
+      "metrics": {
+        "requests": 50000,
+        "start_rss_mb": 6.547,
+        "end_rss_mb": 6.719,
+        "drift_mb": 0.172,
+        "latency_ms": {
+          "iterations": 50000.0,
+          "min": 0.1831,
+          "mean": 0.3115,
+          "median": 0.2998,
+          "p95": 0.4261,
+          "p99": 0.6087,
+          "max": 18.4952
+        }
+      }
     },
     {
       "id": "http_throughput",
       "name": "HTTP/JSON Throughput vs FastAPI/Uvicorn",
       "target": ">= 5x FastAPI",
-      "status": "SKIPPED",
-      "reason": "skipped in smoke/ci modes (run with --mode full)",
-      "metrics": {}
+      "status": "FAIL",
+      "reason": "speedup 3.82x < 5.0x (note: /echo route not yet exposed; measured /checkout)",
+      "metrics": {
+        "requests": 10000,
+        "endpoint": "/checkout",
+        "boelen": {
+          "rps": 2937.9,
+          "p50_ms": 0.3288,
+          "p95_ms": 0.514,
+          "p99_ms": 0.7535,
+          "client": "python-http-client"
+        },
+        "fastapi": {
+          "rps": 769.02,
+          "p50_ms": 1.1889,
+          "p95_ms": 1.878,
+          "p99_ms": 2.3427,
+          "client": "python-http-client"
+        },
+        "speedup_ratio": 3.82
+      }
     },
     {
       "id": "compute_microbench",
@@ -81,16 +113,16 @@
       "status": "SKIPPED",
       "reason": "no C11 compiler found on PATH (clang/gcc/zig); CPython baseline recorded",
       "metrics": {
-        "n": 20000,
-        "warmup": 2,
+        "n": 200000,
+        "warmup": 5,
         "cpython_ms": {
-          "iterations": 5.0,
-          "min": 2.9704,
-          "mean": 3.0544,
-          "median": 3.0442,
-          "p95": 3.1607,
-          "p99": 3.1751,
-          "max": 3.1787
+          "iterations": 20.0,
+          "min": 39.5555,
+          "mean": 41.1007,
+          "median": 40.7644,
+          "p95": 44.0762,
+          "p99": 44.1082,
+          "max": 44.1162
         }
       }
     },
@@ -102,15 +134,15 @@
       "reason": "Rust SHM IPC test asserts avg roundtrip < 100 us (64-row Arrow frame); cross-process @py SHM bench pending OS worker spawn",
       "metrics": {
         "shm_rust_test_passed": true,
-        "shm_rust_test_wall_ms": 5254.02,
+        "shm_rust_test_wall_ms": 247.12,
         "json_ipc_1000_rows_us": {
-          "iterations": 5.0,
-          "min": 929.3,
-          "mean": 951.4,
-          "median": 939.5999,
-          "p95": 982.9601,
-          "p99": 987.5521,
-          "max": 988.7001
+          "iterations": 20.0,
+          "min": 919.9,
+          "mean": 1020.34,
+          "median": 960.2,
+          "p95": 1209.925,
+          "p99": 1476.3051,
+          "max": 1542.9001
         }
       }
     },
@@ -122,27 +154,27 @@
       "reason": "",
       "metrics": {
         "batch_items": 10000,
-        "measured_crossings": 200,
-        "warmup": 2,
+        "measured_crossings": 10000,
+        "warmup": 5,
         "batch_ms": {
-          "iterations": 5.0,
-          "min": 1.2287,
-          "mean": 1.2567,
-          "median": 1.2563,
-          "p95": 1.2886,
-          "p99": 1.2912,
-          "max": 1.2918
+          "iterations": 20.0,
+          "min": 0.8308,
+          "mean": 0.8842,
+          "median": 0.8715,
+          "p95": 0.9866,
+          "p99": 1.0332,
+          "max": 1.0449
         },
         "per_item_ms": {
-          "iterations": 5.0,
-          "min": 7.6849,
-          "mean": 8.3254,
-          "median": 8.5122,
-          "p95": 8.866,
-          "p99": 8.9081,
-          "max": 8.9186
+          "iterations": 20.0,
+          "min": 458.9559,
+          "mean": 475.8027,
+          "median": 475.0411,
+          "p95": 488.1097,
+          "p99": 492.3574,
+          "max": 493.4193
         },
-        "normalized_speedup_ratio": 338.78
+        "normalized_speedup_ratio": 545.08
       }
     },
     {

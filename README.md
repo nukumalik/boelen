@@ -42,17 +42,19 @@ To initialize, build, and run a project, follow [Build Your First Boelen Project
 ## Benchmarks
 
 <!-- BENCH:START -->
-Latest run (`commit 20d1ad2`, Windows 11 AMD64, 12 vCPU, `--mode smoke`; raw output in [bench-results.json](./benches/results/bench-results.json)):
+Latest run (`commit ff65126`, Windows 11 AMD64, 12 vCPU, `--mode full`; raw output in [bench-results.json](./benches/results/bench-results.json)):
 
 | Benchmark | Target v0.1 | Measured | Status |
 | :--- | :--- | :--- | :--- |
-| Cold Start (@native API & CLI) | `< 40 ms` | `513.09 ms` median (`target/debug/boelen.exe`) | **FAIL** |
-| RAM Baseline (Core Cell @native) | `< 25 MB` | `9.31 MB` idle / `9.67 MB` post-warmup (100 req) | **PASS** |
-| SHM Bridge Latency (@native -> @py) | `< 100 us` | Arrow zero-copy test PASS vs `939.60 us` JSON IPC (1,000 rows) | **PASS** |
-| Auto Loop-Inversion Batching | `batch >> per-item crossings` | `338.78x` speedup (`1.26 ms` median batch) | **PASS** |
+| Cold Start (@native API & CLI) | `< 40 ms` | `519.76 ms` median (`target/release/boelen.exe`) | **FAIL** |
+| RAM Baseline (Core Cell @native) | `< 25 MB` | `6.34 MB` idle / `6.55 MB` post-warmup (1000 req) | **PASS** |
+| RAM Under Load (Epoch Arena) | `flat RSS drift (< 5 MB)` | `+0.17 MB` drift (`6.55` -> `6.72 MB`, 50000 req) | **PASS** |
+| HTTP/JSON Throughput vs FastAPI/Uvicorn | `>= 5x FastAPI` | `3.82x` (`2937.9` vs `769.02` RPS on `/checkout`) | **FAIL** |
+| SHM Bridge Latency (@native -> @py) | `< 100 us` | Arrow zero-copy test PASS vs `960.20 us` JSON IPC (1,000 rows) | **PASS** |
+| Auto Loop-Inversion Batching | `batch >> per-item crossings` | `545.08x` speedup (`0.87 ms` median batch) | **PASS** |
 
 > [!NOTE]
-> 6 scenario(s) explicitly marked **`SKIPPED`** in this run (`ram_under_load`, `http_throughput`, `compute_microbench`, `websocket_concurrency`, `hot_reload`, `worker_crash_recovery`) due to mode limits, missing optional tools, or runtime features still pending implementation.
+> 4 scenario(s) explicitly marked **`SKIPPED`** in this run (`compute_microbench`, `websocket_concurrency`, `hot_reload`, `worker_crash_recovery`) due to mode limits, missing optional tools, or runtime features still pending implementation.
 <!-- BENCH:END -->
 
 Run the checks locally:

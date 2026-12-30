@@ -34,17 +34,17 @@ python -m pip install tiktoken fastapi uvicorn psutil
 ## Latest Results
 
 <!-- BENCH:START -->
-Latest run: `commit 20d1ad2` · `--mode smoke` · `2026-12-29T09:49:53.187528+00:00` · **PASS=3** / **FAIL=1** / **SKIPPED=6**
+Latest run: `commit ff65126` · `--mode full` · `2026-12-29T10:40:41.838956+00:00` · **PASS=4** / **FAIL=2** / **SKIPPED=4**
 
 | ID | Benchmark | Target | Status | Details |
 | :--- | :--- | :--- | :--- | :--- |
-| `cold_start` | Cold Start (@native API & CLI) | `< 40 ms` | **FAIL** | `513.09 ms` median (`target/debug/boelen.exe`) |
-| `ram_baseline` | RAM Baseline (Core Cell @native) | `< 25 MB` | **PASS** | `9.31 MB` idle / `9.67 MB` post-warmup (100 req) |
-| `ram_under_load` | RAM Under Load (Epoch Arena) | `flat RSS drift (< 5 MB)` | **SKIPPED** | skipped in smoke mode (run with --mode ci or --mode full) |
-| `http_throughput` | HTTP/JSON Throughput vs FastAPI/Uvicorn | `>= 5x FastAPI` | **SKIPPED** | skipped in smoke/ci modes (run with --mode full) |
+| `cold_start` | Cold Start (@native API & CLI) | `< 40 ms` | **FAIL** | `519.76 ms` median (`target/release/boelen.exe`) |
+| `ram_baseline` | RAM Baseline (Core Cell @native) | `< 25 MB` | **PASS** | `6.34 MB` idle / `6.55 MB` post-warmup (1000 req) |
+| `ram_under_load` | RAM Under Load (Epoch Arena) | `flat RSS drift (< 5 MB)` | **PASS** | `+0.17 MB` drift (`6.55` -> `6.72 MB`, 50000 req) |
+| `http_throughput` | HTTP/JSON Throughput vs FastAPI/Uvicorn | `>= 5x FastAPI` | **FAIL** | `3.82x` (`2937.9` vs `769.02` RPS on `/checkout`) |
 | `compute_microbench` | Compute Micro-Benchmark (@native vs CPython) | `> 1x CPython (report ratio)` | **SKIPPED** | no C11 compiler found on PATH (clang/gcc/zig); CPython baseline recorded |
-| `shm_bridge_latency` | SHM Bridge Latency (@native -> @py) | `< 100 us` | **PASS** | Arrow zero-copy test PASS vs `939.60 us` JSON IPC (1,000 rows) |
-| `loop_inversion_batching` | Auto Loop-Inversion Batching | `batch >> per-item crossings` | **PASS** | `338.78x` speedup (`1.26 ms` median batch) |
+| `shm_bridge_latency` | SHM Bridge Latency (@native -> @py) | `< 100 us` | **PASS** | Arrow zero-copy test PASS vs `960.20 us` JSON IPC (1,000 rows) |
+| `loop_inversion_batching` | Auto Loop-Inversion Batching | `batch >> per-item crossings` | **PASS** | `545.08x` speedup (`0.87 ms` median batch) |
 | `websocket_concurrency` | WebSocket Concurrency (1,000+ connections) | `RSS/conn + echo p99` | **SKIPPED** | boelen-http does not yet expose a WebSocket endpoint |
 | `hot_reload` | Hot Reload (boelen dev) | `< 100 ms (DB/@py PID unchanged)` | **SKIPPED** | boelen dev requires C11 compiler for rebuild and does not yet manage live DB/@py worker PIDs |
 | `worker_crash_recovery` | Worker @py Crash Recovery (SIGKILL) | `< 50 ms (0 core errors)` | **SKIPPED** | boelen-pybridge::WarmSparePool is currently an in-memory slot pool without OS worker PIDs |
