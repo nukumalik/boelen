@@ -59,17 +59,17 @@ python benches/fixtures/compute_kernels/run_s5.py
 ## Latest Results
 
 <!-- BENCH:START -->
-Latest run: `commit ff65126` · `--mode full` · `2026-12-29T10:40:41.838956+00:00` · **PASS=4** / **FAIL=2** / **SKIPPED=4**
+Latest run: `commit 86283ff` · `--mode full` · `2026-12-30T04:27:52.377869+00:00` · **PASS=7** / **FAIL=0** / **SKIPPED=3**
 
 | ID | Benchmark | Target | Status | Details |
 | :--- | :--- | :--- | :--- | :--- |
-| `cold_start` | Cold Start (@native API & CLI) | `< 40 ms` | **FAIL** | `519.76 ms` median (`target/release/boelen.exe`) |
-| `ram_baseline` | RAM Baseline (Core Cell @native) | `< 25 MB` | **PASS** | `6.34 MB` idle / `6.55 MB` post-warmup (1000 req) |
-| `ram_under_load` | RAM Under Load (Epoch Arena) | `flat RSS drift (< 5 MB)` | **PASS** | `+0.17 MB` drift (`6.55` -> `6.72 MB`, 50000 req) |
-| `http_throughput` | HTTP/JSON Throughput vs FastAPI/Uvicorn | `>= 5x FastAPI` | **FAIL** | `3.82x` (`2937.9` vs `769.02` RPS on `/checkout`) |
-| `compute_microbench` | Compute Micro-Benchmark (@native vs CPython) | `> 1x CPython (report ratio)` | **SKIPPED** | no C11 compiler found on PATH (clang/gcc/zig); CPython baseline recorded |
-| `shm_bridge_latency` | SHM Bridge Latency (@native -> @py) | `< 100 us` | **PASS** | Arrow zero-copy test PASS vs `960.20 us` JSON IPC (1,000 rows) |
-| `loop_inversion_batching` | Auto Loop-Inversion Batching | `batch >> per-item crossings` | **PASS** | `545.08x` speedup (`0.87 ms` median batch) |
+| `cold_start` | Cold Start (@native API & CLI) | `< 40 ms` | **PASS** | `5.70 ms` median (`target/release/boelen`) |
+| `ram_baseline` | RAM Baseline (Core Cell @native) | `< 25 MB` | **PASS** | `5.32 MB` idle / `5.38 MB` post-warmup (1000 req) |
+| `ram_under_load` | RAM Under Load (Epoch Arena) | `flat RSS drift (< 5 MB)` | **PASS** | `+0.10 MB` drift (`5.35` -> `5.45 MB`, 50000 req) |
+| `http_throughput` | HTTP/JSON Throughput vs FastAPI/Uvicorn | `>= 5x FastAPI` | **PASS** | `42.91x` (`106396.12` vs `2479.44` RPS on `/checkout`) |
+| `compute_microbench` | Compute Micro-Benchmark (@native vs CPython) | `> 1x CPython (report ratio)` | **PASS** | `24.91x` vs CPython |
+| `shm_bridge_latency` | SHM Bridge Latency (@native -> @py) | `< 100 us` | **PASS** | Arrow zero-copy test PASS vs `742.78 us` JSON IPC (1,000 rows) |
+| `loop_inversion_batching` | Auto Loop-Inversion Batching | `batch >> per-item crossings` | **PASS** | `363.59x` speedup (`0.62 ms` median batch) |
 | `websocket_concurrency` | WebSocket Concurrency (1,000+ connections) | `RSS/conn + echo p99` | **SKIPPED** | boelen-http does not yet expose a WebSocket endpoint |
 | `hot_reload` | Hot Reload (boelen dev) | `< 100 ms (DB/@py PID unchanged)` | **SKIPPED** | boelen dev requires C11 compiler for rebuild and does not yet manage live DB/@py worker PIDs |
 | `worker_crash_recovery` | Worker @py Crash Recovery (SIGKILL) | `< 50 ms (0 core errors)` | **SKIPPED** | boelen-pybridge::WarmSparePool is currently an in-memory slot pool without OS worker PIDs |

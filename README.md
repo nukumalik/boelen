@@ -42,19 +42,20 @@ To initialize, build, and run a project, follow [Build Your First Boelen Project
 ## Benchmarks
 
 <!-- BENCH:START -->
-Latest run (`commit ff65126`, Windows 11 AMD64, 12 vCPU, `--mode full`; raw output in [bench-results.json](./benches/results/bench-results.json)):
+Latest run (`commit 86283ff`, Linux 7.0.0-1024-azure x86_64, 4 vCPU, `--mode full`; raw output in [bench-results.json](./benches/results/bench-results.json)):
 
 | Benchmark | Target v0.1 | Measured | Status |
 | :--- | :--- | :--- | :--- |
-| Cold Start (@native API & CLI) | `< 40 ms` | `519.76 ms` median (`target/release/boelen.exe`) | **FAIL** |
-| RAM Baseline (Core Cell @native) | `< 25 MB` | `6.34 MB` idle / `6.55 MB` post-warmup (1000 req) | **PASS** |
-| RAM Under Load (Epoch Arena) | `flat RSS drift (< 5 MB)` | `+0.17 MB` drift (`6.55` -> `6.72 MB`, 50000 req) | **PASS** |
-| HTTP/JSON Throughput vs FastAPI/Uvicorn | `>= 5x FastAPI` | `3.82x` (`2937.9` vs `769.02` RPS on `/checkout`) | **FAIL** |
-| SHM Bridge Latency (@native -> @py) | `< 100 us` | Arrow zero-copy test PASS vs `960.20 us` JSON IPC (1,000 rows) | **PASS** |
-| Auto Loop-Inversion Batching | `batch >> per-item crossings` | `545.08x` speedup (`0.87 ms` median batch) | **PASS** |
+| Cold Start (@native API & CLI) | `< 40 ms` | `5.70 ms` median (`target/release/boelen`) | **PASS** |
+| RAM Baseline (Core Cell @native) | `< 25 MB` | `5.32 MB` idle / `5.38 MB` post-warmup (1000 req) | **PASS** |
+| RAM Under Load (Epoch Arena) | `flat RSS drift (< 5 MB)` | `+0.10 MB` drift (`5.35` -> `5.45 MB`, 50000 req) | **PASS** |
+| HTTP/JSON Throughput vs FastAPI/Uvicorn | `>= 5x FastAPI` | `42.91x` (`106396.12` vs `2479.44` RPS on `/checkout`) | **PASS** |
+| Compute Micro-Benchmark (@native vs CPython) | `> 1x CPython (report ratio)` | `24.91x` vs CPython | **PASS** |
+| SHM Bridge Latency (@native -> @py) | `< 100 us` | Arrow zero-copy test PASS vs `742.78 us` JSON IPC (1,000 rows) | **PASS** |
+| Auto Loop-Inversion Batching | `batch >> per-item crossings` | `363.59x` speedup (`0.62 ms` median batch) | **PASS** |
 
 > [!NOTE]
-> 4 scenario(s) explicitly marked **`SKIPPED`** in this run (`compute_microbench`, `websocket_concurrency`, `hot_reload`, `worker_crash_recovery`) due to mode limits, missing optional tools, or runtime features still pending implementation.
+> 3 scenario(s) explicitly marked **`SKIPPED`** in this run (`websocket_concurrency`, `hot_reload`, `worker_crash_recovery`) due to mode limits, missing optional tools, or runtime features still pending implementation.
 <!-- BENCH:END -->
 
 Run the checks locally:

@@ -1,47 +1,47 @@
 {
   "schema_version": "1.0",
   "mode": "full",
-  "commit_sha": "ff65126",
-  "os": "Windows",
-  "os_release": "11",
-  "arch": "AMD64",
-  "cpu_count": 12,
-  "python_version": "3.15.3",
-  "timestamp_utc": "2026-12-29T10:40:41.838956+00:00",
+  "commit_sha": "86283ff",
+  "os": "Linux",
+  "os_release": "7.0.0-1024-azure",
+  "arch": "x86_64",
+  "cpu_count": 4,
+  "python_version": "3.12.16",
+  "timestamp_utc": "2026-12-30T04:27:52.377869+00:00",
   "tools": {
-    "c11_compiler": null,
-    "oha": null,
+    "c11_compiler": "/usr/bin/clang",
+    "oha": "/home/runner/.cargo/bin/oha",
     "wrk": null,
-    "cargo": "C:\\Users\\nukum\\.cargo\\bin\\cargo.EXE",
-    "strip": null,
+    "cargo": "/home/runner/.cargo/bin/cargo",
+    "strip": "/usr/bin/strip",
     "tiktoken": true,
     "psutil": true,
     "fastapi": true,
     "uvicorn": true
   },
   "summary": {
-    "pass": 4,
-    "fail": 2,
-    "skipped": 4
+    "pass": 7,
+    "fail": 0,
+    "skipped": 3
   },
   "benchmarks": [
     {
       "id": "cold_start",
       "name": "Cold Start (@native API & CLI)",
       "target": "< 40 ms",
-      "status": "FAIL",
-      "reason": "median 519.76 ms >= 40 ms (binary=boelen.exe, path=release)",
+      "status": "PASS",
+      "reason": "",
       "metrics": {
-        "binary": "target\\release\\boelen.exe",
+        "binary": "target/release/boelen",
         "warmup": 5,
         "latency_ms": {
           "iterations": 20.0,
-          "min": 511.406,
-          "mean": 520.8937,
-          "median": 519.7649,
-          "p95": 530.2605,
-          "p99": 531.3054,
-          "max": 531.5666
+          "min": 5.6545,
+          "mean": 8.0317,
+          "median": 5.6985,
+          "p95": 8.1983,
+          "p99": 43.3403,
+          "max": 52.1258
         }
       }
     },
@@ -52,10 +52,10 @@
       "status": "PASS",
       "reason": "",
       "metrics": {
-        "binary": "target\\release\\boelen.exe",
+        "binary": "target/release/boelen",
         "warmup_requests": 1000,
-        "idle_rss_mb": 6.344,
-        "post_warmup_rss_mb": 6.547
+        "idle_rss_mb": 5.32,
+        "post_warmup_rss_mb": 5.375
       }
     },
     {
@@ -66,17 +66,17 @@
       "reason": "",
       "metrics": {
         "requests": 50000,
-        "start_rss_mb": 6.547,
-        "end_rss_mb": 6.719,
-        "drift_mb": 0.172,
+        "start_rss_mb": 5.348,
+        "end_rss_mb": 5.445,
+        "drift_mb": 0.098,
         "latency_ms": {
           "iterations": 50000.0,
-          "min": 0.1831,
-          "mean": 0.3115,
-          "median": 0.2998,
-          "p95": 0.4261,
-          "p99": 0.6087,
-          "max": 18.4952
+          "min": 0.0761,
+          "mean": 0.105,
+          "median": 0.0954,
+          "p95": 0.137,
+          "p99": 0.1505,
+          "max": 1.5355
         }
       }
     },
@@ -84,46 +84,57 @@
       "id": "http_throughput",
       "name": "HTTP/JSON Throughput vs FastAPI/Uvicorn",
       "target": ">= 5x FastAPI",
-      "status": "FAIL",
-      "reason": "speedup 3.82x < 5.0x (note: /echo route not yet exposed; measured /checkout)",
+      "status": "PASS",
+      "reason": "",
       "metrics": {
         "requests": 10000,
         "endpoint": "/checkout",
         "boelen": {
-          "rps": 2937.9,
-          "p50_ms": 0.3288,
-          "p95_ms": 0.514,
-          "p99_ms": 0.7535,
-          "client": "python-http-client"
+          "rps": 106396.12,
+          "p50_ms": 0.27,
+          "p95_ms": 0.543,
+          "p99_ms": 0.953,
+          "client": "oha"
         },
         "fastapi": {
-          "rps": 769.02,
-          "p50_ms": 1.1889,
-          "p95_ms": 1.878,
-          "p99_ms": 2.3427,
-          "client": "python-http-client"
+          "rps": 2479.44,
+          "p50_ms": 12.345,
+          "p95_ms": 16.481,
+          "p99_ms": 28.069,
+          "client": "oha"
         },
-        "speedup_ratio": 3.82
+        "speedup_ratio": 42.911
       }
     },
     {
       "id": "compute_microbench",
       "name": "Compute Micro-Benchmark (@native vs CPython)",
       "target": "> 1x CPython (report ratio)",
-      "status": "SKIPPED",
-      "reason": "no C11 compiler found on PATH (clang/gcc/zig); CPython baseline recorded",
+      "status": "PASS",
+      "reason": "",
       "metrics": {
         "n": 200000,
         "warmup": 5,
+        "compiler": "/usr/bin/clang",
         "cpython_ms": {
           "iterations": 20.0,
-          "min": 39.5555,
-          "mean": 41.1007,
-          "median": 40.7644,
-          "p95": 44.0762,
-          "p99": 44.1082,
-          "max": 44.1162
-        }
+          "min": 33.522,
+          "mean": 34.0715,
+          "median": 33.8641,
+          "p95": 34.9647,
+          "p99": 35.7942,
+          "max": 36.0016
+        },
+        "native_c11_ms": {
+          "iterations": 20.0,
+          "min": 1.3219,
+          "mean": 1.3649,
+          "median": 1.3597,
+          "p95": 1.3961,
+          "p99": 1.4416,
+          "max": 1.453
+        },
+        "speedup_ratio": 24.906
       }
     },
     {
@@ -134,15 +145,15 @@
       "reason": "Rust SHM IPC test asserts avg roundtrip < 100 us (64-row Arrow frame); cross-process @py SHM bench pending OS worker spawn",
       "metrics": {
         "shm_rust_test_passed": true,
-        "shm_rust_test_wall_ms": 247.12,
+        "shm_rust_test_wall_ms": 8232.2,
         "json_ipc_1000_rows_us": {
           "iterations": 20.0,
-          "min": 919.9,
-          "mean": 1020.34,
-          "median": 960.2,
-          "p95": 1209.925,
-          "p99": 1476.3051,
-          "max": 1542.9001
+          "min": 721.15,
+          "mean": 746.8341,
+          "median": 742.777,
+          "p95": 770.3351,
+          "p99": 802.4854,
+          "max": 810.523
         }
       }
     },
@@ -158,23 +169,23 @@
         "warmup": 5,
         "batch_ms": {
           "iterations": 20.0,
-          "min": 0.8308,
-          "mean": 0.8842,
-          "median": 0.8715,
-          "p95": 0.9866,
-          "p99": 1.0332,
-          "max": 1.0449
+          "min": 0.6042,
+          "mean": 0.6171,
+          "median": 0.6154,
+          "p95": 0.6265,
+          "p99": 0.6428,
+          "max": 0.6469
         },
         "per_item_ms": {
           "iterations": 20.0,
-          "min": 458.9559,
-          "mean": 475.8027,
-          "median": 475.0411,
-          "p95": 488.1097,
-          "p99": 492.3574,
-          "max": 493.4193
+          "min": 197.4647,
+          "mean": 221.5469,
+          "median": 223.7555,
+          "p95": 243.8884,
+          "p99": 244.0399,
+          "max": 244.0778
         },
-        "normalized_speedup_ratio": 545.08
+        "normalized_speedup_ratio": 363.59
       }
     },
     {
