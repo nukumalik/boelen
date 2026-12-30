@@ -1,4 +1,5 @@
 pub mod add;
+pub mod advise;
 pub mod build;
 pub mod dev;
 pub mod doctor;

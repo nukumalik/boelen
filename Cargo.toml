@@ -23,8 +23,12 @@ license = "MIT OR Apache-2.0"
 [workspace.dependencies]
 anyhow = "1"
 arc-swap = "1"
+async-trait = "0.1"
 axum = "0.8"
 clap = { version = "4", features = ["derive"] }
+futures-core = "0.3"
+ipnet = "2"
+jsonwebtoken = "9"
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -39,6 +43,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_System_Memory",
+    "Win32_System_Threading",
 ] }
 
 boelen-platform = { path = "crates/boelen-platform" }

@@ -130,6 +130,16 @@ impl ShmRegion {
         Ok(())
     }
 
+    /// Raw read pointer to the start of the mapped SHM region.
+    pub fn as_raw_ptr(&self) -> *const u8 {
+        self.inner.as_ptr()
+    }
+
+    /// Raw write pointer to the start of the mapped SHM region.
+    pub fn as_raw_mut_ptr(&mut self) -> *mut u8 {
+        self.inner.as_mut_ptr()
+    }
+
     /// Atomically load a 4-byte-aligned `u32` at `offset` with `Acquire` ordering.
     pub fn load_u32_acquire(&self, offset: usize) -> Result<u32, ShmError> {
         self.check_bounds(offset, 4)?;

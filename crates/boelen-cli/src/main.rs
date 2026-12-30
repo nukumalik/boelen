@@ -55,6 +55,18 @@ enum Commands {
         /// Crash ID from `.boelen/crashes/<id>.bcrash`
         id: String,
     },
+    /// Profile `@py` routes into CPU_BOUND, IO_OR_WAIT_BOUND, or MIXED (ADR-06)
+    Advise {
+        /// Path to a JSON telemetry dump (`TelemetryDump`)
+        #[arg(long, default_value = ".boelen/advise.json")]
+        input: String,
+        /// Output recommendations as JSON
+        #[arg(long)]
+        json: bool,
+        /// Indicate 100% sampling recording mode
+        #[arg(long)]
+        record: bool,
+    },
 }
 
 fn main() -> Result<()> {
@@ -75,5 +87,10 @@ fn main() -> Result<()> {
             allow_unsandboxed_py,
         } => commands::build::run(release, allow_unsandboxed_py),
         Commands::Replay { id } => commands::replay::run(&id),
+        Commands::Advise {
+            input,
+            json,
+            record,
+        } => commands::advise::run(&input, json, record),
     }
 }

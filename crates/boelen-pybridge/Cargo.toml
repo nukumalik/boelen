@@ -8,4 +8,5 @@ license.workspace = true
 boelen-manifest.workspace = true
 boelen-platform.workspace = true
 boelen-rt.workspace = true
+serde.workspace = true
 thiserror.workspace = true

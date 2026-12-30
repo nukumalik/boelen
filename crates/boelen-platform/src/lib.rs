@@ -2,18 +2,28 @@
 //!
 //! All direct POSIX/Windows syscalls live exclusively in this crate.
 
+pub mod pool;
 pub mod sandbox;
 pub mod shm;
 pub mod supervisor;
+pub mod wake;
 
 #[cfg(unix)]
 pub mod unix;
 #[cfg(windows)]
 pub mod windows;
 
+pub use pool::{
+    DefaultWorkerLauncher, EXIT_CODE_FALLBACK_SPAWN, PyRuntimeCapability, PyRuntimeMode,
+    WorkerLaunchMode, WorkerLauncher, WorkerPoolConfig,
+};
 pub use sandbox::{SandboxCapability, SandboxConfig, SandboxPolicy};
 pub use shm::{ShmError, ShmRegion};
 pub use supervisor::{SupervisorError, WorkerHandle, WorkerStatus, WorkerSupervisor};
+pub use wake::{
+    CachePadded, MailboxWakeHeader, PlatformNotifier, WakeNotifier, WorkerState,
+    create_platform_notifier,
+};
 
 use thiserror::Error;
 

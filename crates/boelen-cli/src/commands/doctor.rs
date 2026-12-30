@@ -139,6 +139,45 @@ pub fn run(perf: bool) -> Result<i32> {
         }
     }
 
+    // ADR-04 / ADR-07 / ADR-03 hybrid @py runtime readiness diagnostics.
+    let worker_mode = boelen_platform::DefaultWorkerLauncher::select_mode_for_os(
+        boelen_platform::WorkerLaunchMode::PreFork,
+        platform.os_name(),
+    );
+    let gil_probe = probe(
+        py_bin,
+        &[
+            "-c",
+            "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}:{getattr(sys, \"_is_gil_enabled\", lambda: True)()}')",
+        ],
+    );
+    println!();
+    println!("Hybrid @py Runtime:");
+    println!(
+        "  Worker launch mode : {:?} (PreFork Linux-only; fallback Spawn)",
+        worker_mode
+    );
+    if worker_mode == boelen_platform::WorkerLaunchMode::Spawn {
+        println!(
+            "  [WARN]    PreFork unavailable on `{}`; using Spawn fallback (ADR-04)",
+            platform.os_name()
+        );
+    }
+    if let Some(info) = gil_probe {
+        let mut parts = info.split(':');
+        let ver = parts.next().unwrap_or("unknown");
+        let gil = parts.next().unwrap_or("True");
+        println!("  PEP 703 (No-GIL)   : Python {ver}, gil_enabled={gil}");
+        if gil == "True" {
+            println!(
+                "  [INFO]    GIL active; experimental FreeThreadedOptIn will fall back to MultiProcess (ADR-07)"
+            );
+        }
+    }
+    println!(
+        "  InvalidationBus    : ShmInvalidationBus (single-node default; use Redis/PG adapter for >1 node, ADR-03)"
+    );
+
     println!();
     if all_ok {
         println!("Status: ready");

@@ -6,9 +6,14 @@ license.workspace = true
 
 [dependencies]
 arc-swap.workspace = true
+async-trait.workspace = true
 axum.workspace = true
 boelen-manifest.workspace = true
+boelen-pybridge.workspace = true
 boelen-rt.workspace = true
+futures-core.workspace = true
+ipnet.workspace = true
+jsonwebtoken.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
